@@ -50,3 +50,19 @@ On Windows with PowerShell 7 you can automate the three rounds after building. M
 ./tools/ghost-bench/run.ps1 -Reference ../before/ghost_bench.exe -Optimized ../after/ghost_bench.exe -IndividualPlugins ../before/plugins -GroupPlugins ../after/plugins -OutputDirectory ./raw
 node tools/ghost-bench/report.mjs ./raw >summary.csv
 ```
+
+## Try the interactive demo
+
+Use the client and plugin built from the same branch. The plugin belongs in a dedicated directory for this demo. You can package the interactive variant using the branch's `cargo-plugin` by changing the guest manifest's default features to `["interactive"]` before packing. It adds chat feedback and input validation, which are kept out of the measured builds.
+
+Run `rustbbo.exe --demo --var demo.quiet=true --plugins <demo-plugin-directory>`. After the room loads, type a command into room chat. Include the leading colon.
+
+| Command | Effect |
+| --- | --- |
+| `:ghostbench` | Load 500 ghosts |
+| `:ghostbench 5000` | Load 5,000 ghosts. Also accepts `:ghostbench load 5000` |
+| `:ghostbench shift 1` | Translate the selection one tile along X |
+| `:ghostbench shift 0` | Return to the initial locations |
+| `:ghostbench clear` | Remove the selection |
+
+The shift argument is an absolute offset from the initial positions. Alternate 0 and 1 to repeat the motion. Repeating the same offset leaves the ghosts in place.
