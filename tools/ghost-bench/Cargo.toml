@@ -1,0 +1,30 @@
+[package]
+name = "ghost-bench"
+version = "0.1.0"
+edition = "2024"
+authors = ["-Shenlon"]
+publish = false
+
+[package.metadata.plugin]
+icon = 'icon.png'
+name = { en = "Ghost benchmark" }
+description = { en = "Controlled ghost load for offline demo benchmarks." }
+
+[lib]
+crate-type = ["cdylib"]
+
+[features]
+default = ["groups"]
+groups = []
+
+[dependencies]
+plugins = { path = "../../crates/plugins" }
+
+[workspace]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
