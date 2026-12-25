@@ -1,7 +1,7 @@
 use plugins::api::SceneryHost;
 use plugins::color::Color;
 use plugins::objects::Tile;
-use plugins::room::{Direction, Ghost, GhostId, Guise, Paint, Things};
+use plugins::room::{Direction, Ghost, GhostGroup, GhostId, Guise, Paint, Things};
 
 use super::Desk;
 use crate::scene::dressing::{Light, Visibility};
@@ -73,5 +73,17 @@ impl SceneryHost for Desk<'_, '_> {
 
     fn remove_ghost(&mut self, id: GhostId) {
         self.kept.decor.remove_ghost(id.0);
+    }
+
+    fn place_ghost_group(&mut self, ghosts: &[Ghost]) -> Option<GhostGroup> {
+        self.kept.decor.place_group(ghosts).map(GhostGroup)
+    }
+
+    fn move_ghost_group(&mut self, group: GhostGroup, offset: Tile, dz: f32) {
+        self.kept.decor.move_group(group.0, offset.x, offset.y, dz);
+    }
+
+    fn remove_ghost_group(&mut self, group: GhostGroup) {
+        self.kept.decor.remove_group(group.0);
     }
 }

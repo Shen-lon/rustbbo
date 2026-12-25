@@ -1,5 +1,6 @@
 mod decor;
 
+use ahash::AHashMap;
 use glam::DVec3;
 use plugins::color::Color;
 use plugins::objects::{Dance, Gender, Look};
@@ -7,7 +8,7 @@ use plugins::room::{FurniId, Things};
 use proto::messages::UnitKind;
 
 pub use self::decor::Decor;
-use self::decor::{Costume, GhostFurni, Layer};
+use self::decor::{Costume, Layer};
 use super::desk::things::{degrees, poster};
 use super::running::Running;
 use crate::host::{Ctx, Event, ROOM_ZOOM_SCALES, State};
@@ -161,7 +162,8 @@ struct Seen {
 #[derive(Default)]
 pub struct Scenery {
     seen: Seen,
-    ghosts: Vec<GhostFurni>,
+    ghost_revisions: Vec<u64>,
+    visual_keys: Vec<u64>,
     is_stale: bool,
     has_own_size: bool,
     turned_from: Option<bool>,
@@ -182,8 +184,14 @@ impl Scenery {
     }
 
     pub fn refresh(&mut self, ctx: &mut Ctx, plugins: &[Running]) {
-        let state = &*ctx.state;
         let decors = || plugins.iter().filter(|plugin| plugin.is_well()).map(|plugin| plugin.decor());
+        let revisions = || decors().filter(|d| !d.ghosts.is_empty()).map(|d| d.ghost_revision);
+        if !revisions().eq(self.ghost_revisions.iter().copied()) {
+            self.refresh_ghosts(ctx.state, plugins);
+            self.ghost_revisions.clear();
+            self.ghost_revisions.extend(revisions());
+        }
+        let state = &*ctx.state;
         let plugins_now = decors().fold(0u64, |sum, decor| sum.wrapping_mul(HASH_FACTOR).wrapping_add(decor.revision));
         let has_changed = plugins_now != self.seen.plugins;
         if !has_changed && decors().all(|decor| decor.paints.is_empty()) {
@@ -215,39 +223,71 @@ impl Scenery {
         self.seen = now;
     }
 
+    fn refresh_ghosts(&mut self, state: &mut State, plugins: &[Running]) {
+        let entries = || plugins.iter().filter(|p| p.is_well()).flat_map(|p| p.decor().entries());
+        let shown = &mut state.dressing.ghosts;
+        let Some(view) = state.room.as_ref() else {
+            shown.clear();
+            self.visual_keys.clear();
+            return;
+        };
+        let floor = |x: i32, y: i32, height: Option<f32>, dz: f32| {
+            let z = height.filter(|h| h.is_finite()).map_or_else(|| view.floor_z(x, y), f64::from);
+            Place::Floor(DVec3::new(f64::from(x), f64::from(y), z + f64::from(dz)))
+        };
+
+        // A floor-only drag keeps each visualization and its animation state in place.
+        // Changes to a class, direction or state allocate a new key and use the rebuild path.
+        if self.visual_keys.len() == shown.len()
+            && entries().map(|(item, _)| item.key).eq(self.visual_keys.iter().copied())
+            && shown.iter().all(|g| matches!(g.place, Place::Floor(_)))
+        {
+            for ((item, offset), image) in entries().zip(shown) {
+                let g = &item.ghost;
+                image.place = floor(g.tile.x.saturating_add(offset.dx), g.tile.y.saturating_add(offset.dy), g.height, offset.dz);
+                let next = dress(Costume { paint: g.paint, ..Costume::default() }, 0.0);
+                if image.dress != next {
+                    image.dress = next;
+                    image.visual.set_wired_look(next.over_look(Default::default()));
+                }
+            }
+            return;
+        }
+
+        // Match by identity, not appearance. Repeated items may be on different animation frames.
+        let mut old: AHashMap<_, _> = self.visual_keys.drain(..).zip(std::mem::take(shown)).collect();
+        let mut walls = AHashMap::new();
+        for ((item, offset), seed) in entries().zip(0..) {
+            let g = &item.ghost;
+            let (x, y) = (g.tile.x.saturating_add(offset.dx), g.tile.y.saturating_add(offset.dy));
+            let hangs = *walls.entry(g.code.as_str()).or_insert_with(|| {
+                state
+                    .boot
+                    .as_ref()
+                    .is_some_and(|boot| boot.gamedata.furnidata.find_wall(&g.code).is_some() || poster(&boot.gamedata, &g.code).is_some())
+            });
+            let facing = degrees(g.direction);
+            let (place, angle) = if hangs {
+                let Some(wall) = view.wall_behind((x, y), facing) else { continue };
+                (Place::Wall(wall.point), wall.direction)
+            } else {
+                (floor(x, y, g.height, offset.dz), facing)
+            };
+            let image = old
+                .remove(&item.key)
+                .filter(|image| image.look.degrees == angle)
+                .unwrap_or_else(|| Ghost::new(GhostLook { class: g.code.clone(), degrees: angle, state: g.state }, place, seed));
+            self.visual_keys.push(item.key);
+            shown.push(image.dressed(place, dress(Costume { paint: g.paint, ..Costume::default() }, 0.0)));
+        }
+    }
+
     fn furnish(&mut self, state: &mut State, plugins: &[Running]) {
         let decors = || plugins.iter().filter(|plugin| plugin.is_well()).map(|plugin| plugin.decor());
         let hidden = |part: fn(&Decor) -> Visibility| {
             if decors().any(|decor| part(decor) == Visibility::Hidden) { Visibility::Hidden } else { Visibility::Shown }
         };
         let (walls, ground) = (hidden(|decor| decor.walls), hidden(|decor| decor.ground));
-        if !decors().flat_map(|decor| &decor.ghosts).eq(&self.ghosts) {
-            self.ghosts = decors().flat_map(|decor| &decor.ghosts).cloned().collect();
-            let hangs = |code: &str| {
-                state
-                    .boot
-                    .as_ref()
-                    .is_some_and(|boot| boot.gamedata.furnidata.find_wall(code).is_some() || poster(&boot.gamedata, code).is_some())
-            };
-            let mut before = std::mem::take(&mut state.dressing.ghosts);
-            let shown = self.ghosts.iter().zip(0..).filter_map(|(GhostFurni { ghost, .. }, seed)| {
-                let view = state.room.as_ref()?;
-                let (x, y, degrees) = (ghost.tile.x, ghost.tile.y, degrees(ghost.direction));
-                let (place, degrees) = if hangs(&ghost.code) {
-                    let wall = view.wall_behind((x, y), degrees)?;
-                    (Place::Wall(wall.point), wall.direction)
-                } else {
-                    let height = ghost.height.filter(|height| height.is_finite()).map_or_else(|| view.floor_z(x, y), f64::from);
-                    (Place::Floor(DVec3::new(f64::from(x), f64::from(y), height)), degrees)
-                };
-                let look = GhostLook { class: ghost.code.clone(), degrees, state: ghost.state };
-                let known = before.iter().position(|ghost| ghost.look == look).map(|at| before.swap_remove(at));
-                let shown = known.unwrap_or_else(|| Ghost::new(look, place, seed));
-                Some(shown.dressed(place, dress(Costume { paint: ghost.paint, ..Costume::default() }, 0.0)))
-            });
-            let shown = shown.collect();
-            state.dressing.ghosts = shown;
-        }
         let dressing = &mut state.dressing;
         (dressing.walls, dressing.ground) = (walls, ground);
         dressing.light = decors().filter_map(|decor| decor.light).next_back();
@@ -331,9 +371,9 @@ mod tests {
         let mut decor = Decor::default();
         let (first, second) = (decor.place_ghost(ghost(0.0)), decor.place_ghost(ghost(1.0)));
         decor.change_ghost(first, ghost(3.0));
-        let revision = decor.revision;
+        let revision = decor.ghost_revision;
         decor.change_ghost(first, ghost(3.0));
-        assert_eq!(decor.revision, revision, "the same ghost changes nothing");
+        assert_eq!(decor.ghost_revision, revision, "the same ghost changes nothing");
         decor.remove_ghost(second);
         assert_eq!(decor.ghosts.iter().map(|shown| (shown.id, shown.ghost.height)).collect::<Vec<_>>(), [(first, Some(3.0))]);
         decor.clean_all();

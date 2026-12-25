@@ -93,6 +93,28 @@ impl GhostId {
     }
 }
 
+/// A set of ghosts that move together. Dropped when the plugin stops or leaves the room.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct GhostGroup(#[doc(hidden)] pub u32);
+
+impl GhostGroup {
+    /// Shows all members or none. Empty, invalid or over-budget groups return None.
+    pub fn show(ghosts: &[Ghost]) -> Option<Self> {
+        Scenery.place_ghost_group(ghosts)
+    }
+
+    /// Sets the offset from the original tiles, without accumulating previous moves.
+    /// Floor ghosts without a height follow the destination floor plus dz. Wall ghosts ignore dz.
+    pub fn move_to(self, offset: impl Into<Tile>, dz: f32) {
+        Scenery.move_ghost_group(self, offset.into(), dz);
+    }
+
+    /// Takes the whole group away.
+    pub fn remove(self) {
+        Scenery.remove_ghost_group(self);
+    }
+}
+
 impl FurniClass {
     /// Begins one that only you see: `class.ghost(tile).height(1.5).opacity(50).outline(Color::GREEN).show()`.
     pub fn ghost(&self, tile: impl Into<Tile>) -> Ghost {

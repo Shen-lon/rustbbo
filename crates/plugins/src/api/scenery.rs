@@ -1,6 +1,6 @@
 use crate::color::Color;
 use crate::objects::Tile;
-use crate::room::{Direction, Ghost, GhostId, Guise, Paint, Things};
+use crate::room::{Direction, Ghost, GhostGroup, GhostId, Guise, Paint, Things};
 
 /// How you see the room. Nobody else sees it, and everything goes back when the plugin stops.
 #[plugin_macros::calls(Scenery)]
@@ -49,7 +49,7 @@ pub trait SceneryHost {
     /// Shows some things as something they are not. `user.pretend_dance(…)` and `furni.pretend_state(…)` do the same.
     fn pretend(&mut self, things: &Things, guise: Guise);
 
-    /// Puts a ghost in the room, with its height and its paint. `class.ghost(tile).show()` does the same. When the plugin has 200,
+    /// Puts a ghost in the room, with its height and its paint. `class.ghost(tile).show()` does the same. When the plugin has 5000,
     /// no more are seen.
     fn place_ghost(&mut self, ghost: &Ghost) -> GhostId;
 
@@ -58,4 +58,13 @@ pub trait SceneryHost {
 
     /// Takes away one ghost. `id.remove()` does the same.
     fn remove_ghost(&mut self, id: GhostId);
+
+    /// Shows a group atomically, sharing the 5000-ghost limit with individual ghosts.
+    fn place_ghost_group(&mut self, ghosts: &[Ghost]) -> Option<GhostGroup>;
+
+    /// Sets the whole group's offset from its initial positions, in tiles.
+    fn move_ghost_group(&mut self, group: GhostGroup, offset: Tile, dz: f32);
+
+    /// Removes only the ghosts in this group.
+    fn remove_ghost_group(&mut self, group: GhostGroup);
 }
