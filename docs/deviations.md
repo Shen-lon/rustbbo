@@ -370,6 +370,11 @@ These windows open in the centre the first time instead of at a fixed place:
 - **Here**: a blocked user who enters the room is hidden.
 - **Reference**: only the ones blocked while in the room are.
 
+### Dancing while sitting
+
+- **Here**: the own menu does not offer to dance while the avatar sits or lies, as it already does while riding.
+- **Reference**: it offers it and nothing happens.
+
 ### Arrows in the menus
 
 - **Here**: the avatar and pet menus show the arrows of the entries that open another list and of the one that goes back.
@@ -661,6 +666,13 @@ These windows open in the centre the first time instead of at a fixed place:
 - **Here**: they use the ones of the Volter style.
 - **Reference**: the pictures they ask for do not exist.
 
+### Copying the example of a placeholder
+
+- **Here**: a click on `$(name)` or `#(name)`, in the text that explains how to use it, copies it. The rest of the text is not
+  selected.
+- **Reference**: nothing of it can be copied.
+- **Code**: `windows::copying`.
+
 ### Thousands of highlighted furni
 
 - **Here**: the glows of the wired have at most about 4 ms of each frame and 256 MB. When there are more, some move slower, stay
@@ -743,6 +755,34 @@ The reference has no plugins, so everything about them is ours (`docs/plugins.md
 - **Reference**: every minute, ten times at most, it tells the hotel how long its frames take, with its browser and its system. When
   the average is not a whole number it is left out, and the message arrives without one of its fields.
 - **Code**: `game_tracking::performance`.
+
+### A room without camera says why
+
+- **Here**: the message of a room that turns the camera off has a text, in the language of the client.
+- **Reference**: the hotels have no text for `camera.alert.disabled_in_room`, so the window opens empty.
+- **Code**: `game_camera::texts`.
+
+### Lights in the rooms
+
+- **Here**: the lamps, the candles, the fires, the neon signs and the balls of the Christmas trees light the floor, the walls, the
+  furni and the users around them. The windows let in the light of the day or of the night, with the shadow of their bars. Users and
+  furni cast a shadow with their own outline, and a lamp turned on or off fades. What is walked on, such as
+  tiles, water, grass or blocks, takes the light as one floor. Settings, Graphics, has Off, Soft and Night, and how
+  strong they are. A furni shines where its pictures have a layer that adds light, and one of the category `lighting`, or with a word such
+  as `candle` in its code, also where its colours are vivid. The dimmer of the room is the light where no lamp reaches. They turn off
+  alone in a computer that is slow because of them, and begin off when the processor draws. A window explains the lights once, in
+  the first room, and lets the player choose among three pictures of the same room.
+- **Reference**: a layer that adds light only brightens what is under it, and the dimmer darkens the lamps too, unless its option to
+  keep the lights of the furni is on.
+- **Published photos**: they come without these lights, because the hotel draws them. The finder of the camera shows them without
+  lights too.
+- **Code**: `scene::lighting`, `client_graphics::lights`, `render::lighting`, `assets::emission`.
+
+### The window to change the name in the language of the client
+
+- **Here**: its title, its rules and its requirements are in the language of the client.
+- **Reference**: no hotel has those twenty texts (`avatareditor.name.*`), so they are read in English everywhere.
+- **Code**: `game_name_change::translations`.
 
 ## Under test
 

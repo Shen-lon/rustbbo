@@ -2,12 +2,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use ahash::AHashMap;
 use plugins::objects::Dance;
-use plugins::room::{Direction, Ghost, Guise, Paint, Things};
+use plugins::room::{Atmosphere, Direction, Ghost, Guise, Light as Lamp, Paint, Things};
 
 use crate::scene::dressing::{Light, Visibility};
 
 const MOST_PAINTS: usize = 2000;
 const MOST_GHOSTS: usize = 10_000;
+const MOST_LAMPS: usize = 60;
 const LONGEST_WORDS: usize = 500;
 
 fn words_of(things: &Things) -> usize {
@@ -86,6 +87,9 @@ pub struct Decor {
     singles: AHashMap<u32, usize>,
     groups: AHashMap<u32, Offset>,
     pub(super) ghost_revision: u64,
+    pub(super) lamps: Vec<(u32, Lamp)>,
+    last_lamp: u32,
+    pub(super) atmosphere: Atmosphere,
     pub(super) followed: Option<i32>,
     pub(super) has_own_size: bool,
     pub(super) turned_from: Option<bool>,
@@ -139,7 +143,7 @@ impl Decor {
     }
 
     pub fn weight(&self) -> usize {
-        self.paints.len() + self.ghosts.len()
+        self.paints.len() + self.ghosts.len() + self.lamps.len()
     }
 
     pub fn clean_all(&mut self) {
@@ -148,6 +152,7 @@ impl Decor {
             has_own_size: self.has_own_size,
             turned_from: self.turned_from,
             last_ghost: self.last_ghost,
+            last_lamp: self.last_lamp,
             revision: self.revision + 1,
             ..Self::default()
         };
@@ -268,9 +273,40 @@ impl Decor {
         self.ghost_revision = 0;
     }
 
+    pub fn place_lamp(&mut self, lamp: Lamp) -> u32 {
+        self.last_lamp = self.last_lamp.wrapping_add(1);
+        if self.lamps.len() < MOST_LAMPS {
+            self.lamps.push((self.last_lamp, lamp));
+            self.revision += 1;
+        }
+        self.last_lamp
+    }
+
+    pub fn change_lamp(&mut self, id: u32, lamp: Lamp) {
+        if let Some((_, before)) = self.lamps.iter_mut().find(|(known, _)| *known == id) {
+            Self::change(before, lamp, &mut self.revision);
+        }
+    }
+
+    pub fn remove_lamp(&mut self, id: u32) {
+        let count = self.lamps.len();
+        self.lamps.retain(|(known, _)| *known != id);
+        self.revision += u64::from(self.lamps.len() != count);
+    }
+
+    pub fn remove_lamps(&mut self) {
+        self.revision += u64::from(!self.lamps.is_empty());
+        self.lamps.clear();
+    }
+
+    pub fn atmosphere(&mut self, atmosphere: Atmosphere) {
+        Self::change(&mut self.atmosphere, atmosphere, &mut self.revision);
+    }
+
     pub fn leave_room(&mut self) {
         self.paints.retain(|layer| !matches!(layer.things, Things::One(_) | Things::OneFurni(_)));
         self.remove_ghosts();
+        self.lamps.clear();
         self.followed = None;
         self.turned_from = None;
         self.revision += 1;

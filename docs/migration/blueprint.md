@@ -9,9 +9,9 @@ Dropped: rustdoc prose and narrative reports (conflict with the no-comments rule
 
 | | Legacy JS (`reference/html5/src/code`) | Rust (`crates/`) |
 |---|---|---|
-| files | 6411 | 2670 |
-| non-blank lines | 457 841 (57 724 of them PixiJS, replaced by wgpu) | 369 604 |
-| largest file | | 1273 lines; 11 files over the 600 hard limit, see phase E |
+| files | 6411 | 2698 |
+| non-blank lines | 457 841 (57 724 of them PixiJS, replaced by wgpu) | 374 905 |
+| largest file | | 1273 lines; 12 files over the 600 hard limit, see phase E |
 | unsafe | n/a | forbidden in every crate, except the calls of a plugin to the client (WebAssembly imports) the terminal of Windows and what only the system knows about the process (memory, time and priority, on Windows and macOS) |
 
 Largest legacy areas by lines: communication 49k, roomevents (wired) 43k, ui widgets 42k, room 40k, catalog 31k,
@@ -366,7 +366,7 @@ Phase F, reported on the live hotel (2026-12-17)
 - [x] locked rooms, room limit, enforced category and navigator links (game_navigator::{password, room_limit, enforce_category})
 - [x] raid protection, room word filter and event settings (game_room::{raid_protection, word_filter, event})
 - [x] group info window: the CDN bundles (140) serve a new 430x308 `group_info_window` the reference (134) does not have, so `group_info_window` and `group` load from the reference release (134) groups bundle
-- [x] paid name change window (PaidNameChangeView, requirements, reserved names; `avatareditor/namechange`), free name change dialog (NameChangeController, own avatar menu) and badge leaderboard (`badge_leaderboard` link, chunked data server); game_name_change, game_group::badge_leaderboard. No NameChangePreview room and bubble preview, no modal backdrop on its confirms
+- [x] paid name change window (PaidNameChangeView, requirements, reserved names; `avatareditor/namechange`), free name change dialog (NameChangeController, own avatar menu) and badge leaderboard (`badge_leaderboard` link, chunked data server); game_name_change, game_group::badge_leaderboard, with the room and the bubble of NameChangePreview. No modal backdrop on its confirms
 - [x] help pages: images inside pages, smooth wheel scroll on the scrollbar, external links
 - [x] navigator results as in the reference: per category view mode toggle (list / thumbnails), room thumbnail tiles with user count and info button, alternating highlighted rows, active scrollbar
 - [x] change name (avatar name change flow and window)

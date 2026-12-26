@@ -1,6 +1,6 @@
 [package]
 name = "ghost-bench"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 authors = ["-Shenlon"]
 publish = false
@@ -8,7 +8,7 @@ publish = false
 [package.metadata.plugin]
 icon = 'icon.png'
 name = { en = "Ghost benchmark" }
-description = { en = "Controlled ghost load for offline demo benchmarks." }
+description = { en = "Offline ghost benchmark for the Rustbbo 1.2.0 preview build." }
 
 [lib]
 crate-type = ["cdylib"]

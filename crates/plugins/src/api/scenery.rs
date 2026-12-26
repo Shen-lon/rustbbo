@@ -1,6 +1,6 @@
 use crate::color::Color;
 use crate::objects::Tile;
-use crate::room::{Direction, Ghost, GhostGroup, GhostId, Guise, Paint, Things};
+use crate::room::{Atmosphere, Direction, Ghost, GhostGroup, GhostId, Guise, Light, LightId, Paint, Things};
 
 /// How you see the room. Nobody else sees it, and everything goes back when the plugin stops.
 #[plugin_macros::calls(Scenery)]
@@ -12,7 +12,7 @@ pub trait SceneryHost {
     /// Takes away what was painted on some things. `Things::Users.clean()` does the same.
     fn clean(&mut self, things: &Things);
 
-    /// Takes away everything the plugin painted, its ghosts, its light and its background.
+    /// Takes away everything the plugin painted, its ghosts, its lights, its air and its background.
     fn clean_all(&mut self);
 
     /// Lights the room with a colour. The brightness goes from 0 (dark) to 255.
@@ -58,6 +58,25 @@ pub trait SceneryHost {
 
     /// Takes away one ghost. `id.remove()` does the same.
     fn remove_ghost(&mut self, id: GhostId);
+
+    /// Turns on a light. `Light::on(&user).show()` does the same. When the plugin has 60, no more are seen. Nothing is lit when
+    /// the processor draws the client because there is no graphics card.
+    fn place_light(&mut self, light: &Light) -> LightId;
+
+    /// Makes a light like another one. `id.change(&light)` does the same.
+    fn change_light(&mut self, id: LightId, light: &Light);
+
+    /// Turns off one light. `id.remove()` does the same.
+    fn remove_light(&mut self, id: LightId);
+
+    /// Turns off the lights of the plugin.
+    fn remove_lights(&mut self);
+
+    /// Gives this air to the room: its darkness, its lamps and its colours. `atmosphere.show()` does the same.
+    fn set_atmosphere(&mut self, atmosphere: &Atmosphere);
+
+    /// Goes back to the air the player has.
+    fn usual_atmosphere(&mut self);
 
     /// Shows a group atomically, sharing the 10000-ghost limit with individual ghosts.
     fn place_ghost_group(&mut self, ghosts: &[Ghost]) -> Option<GhostGroup>;

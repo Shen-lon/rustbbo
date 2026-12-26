@@ -2,6 +2,12 @@
 
 This branch raises the client budget to **10,000 ghosts per plugin**, shared by single ghosts and groups. There is no change to the hotel or to the number of real items that can be placed. A plugin that imposes a smaller preview limit will keep doing so.
 
+## Rustbbo 1.2.0 compatibility
+
+Use Ghost benchmark **0.2.0** with this build. The [upstream v1.2.0 release](https://github.com/michyaraque/rustbbo/tree/v1.2.0) assigned scenery calls 17–22 to lighting and atmosphere. This branch preserves those numbers, appends the three group calls at 23–25 and raises the plugin API additions counter to 7. Standard 1.2.0 plugins retain their original interface. Rebuild any experimental 1.1.7 plugins that used the earlier group calls, including the benchmark. Keep the two demos in separate folders.
+
+Ghost previews are unlit and cast no shadows. Combining a run of ghost sprites removes its extra light, surface and shadow entries together so the next real item keeps its own lighting.
+
 ## Run the Windows demo
 
 Open **Run ghost demo.cmd** in the standalone package. For a manual start, run `rustbbo.exe --demo --var demo.quiet=true --plugins plugins` from its directory. The dedicated demo folder should contain only this plugin.
@@ -40,6 +46,8 @@ $env:GHOST_RAW = $null
 node tools/ghost-bench/stress.mjs raw.csv cached.csv
 ```
 
+Set `$env:GHOST_LIGHTING` to `"off"`, `"soft"` or `"night"` before launching the harness to test that lighting mode. Set it to `$null` to use the default. The harness verifies that the selected mode takes effect and that the number of surfaces and caster assignments matches the scene's quad count when lighting is on.
+
 `GHOST_RAW` disables the dense layer cache in the benchmark. Both cases keep the same group API and static sprite sharing. Each measured frame verifies every ghost's position, class, opacity, outline and nonempty visual layers. The harness logs the initial load and slowest of the next 80 frames separately. At 1920 × 1080 it measures four workloads.
 
 - **still** keeps positions fixed and allows skipping identical GPU submissions.
@@ -51,7 +59,7 @@ All frame times include GPU completion when drawing. Verification runs outside t
 
 ## Measurements
 
-See the [10,000-ghost results](10000.md) and [round summaries](10000.csv).
+See the [1.2.0 lighting and movement checks](v1.2.0.md) and [per-run measurements](v1.2.0.csv). The [initial 10,000-ghost results](10000.md) and [round summaries](10000.csv) are from the 1.1.7 build.
 
 ## Previous benchmark
 

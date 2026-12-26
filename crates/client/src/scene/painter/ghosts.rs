@@ -242,8 +242,17 @@ impl Painter {
                 out.extend(range.iter().map(|&(_, i)| ghosts[i as usize]));
             }
         }
+        // Every ghost is unlit and casts no shadow. Remove only the redundant
+        // slots from this span so later room objects keep their own lighting.
+        let redundant = (span.start + out.len())..span.end;
         self.items.splice(span.clone(), out.drain(..));
-        self.lights.resize(self.items.len(), 0);
+        self.remove_ghost_slots(redundant);
+    }
+
+    fn remove_ghost_slots(&mut self, redundant: Range<usize>) {
+        self.lights.drain(redundant.clone());
+        self.surfaces.drain(redundant.clone());
+        self.casts.drain(redundant);
     }
 }
 
@@ -277,6 +286,21 @@ mod tests {
             sorted_keys(&painter.items, &mut keys);
             assert_eq!(keys.iter().map(|k| k.1).collect::<Vec<_>>(), [2, 0, 1]);
         }
+    }
+
+    #[test]
+    fn compacted_ghosts_preserve_the_lighting_of_surrounding_objects() {
+        let mut painter = Painter::default();
+        let floor = render::Surface::floor([2., 3., 1.]);
+        let wall = render::Surface::facing_x([4., 5., 6.]);
+        let empty = render::Surface::UNLIT;
+        painter.surfaces = vec![floor, empty, empty, empty, wall];
+        painter.lights = vec![11, 0, 0, 0, 42];
+        painter.casts = vec![2, 0, 0, 0, 7];
+        painter.remove_ghost_slots(2..4);
+        assert_eq!(painter.surfaces, [floor, empty, wall]);
+        assert_eq!(painter.lights, [11, 0, 42]);
+        assert_eq!(painter.casts, [2, 0, 7]);
     }
 
     #[test]

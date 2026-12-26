@@ -71,6 +71,7 @@ pub struct RoomView {
     pub rights: RoomRights,
     pub free_furni_movements: bool,
     pub chooser_disabled: bool,
+    pub hand_items_blocked: bool,
     pub playing_game: bool,
     pub decorating: bool,
     pub model: String,
@@ -125,6 +126,7 @@ impl RoomView {
             rights: RoomRights::default(),
             free_furni_movements: false,
             chooser_disabled: false,
+            hand_items_blocked: false,
             playing_game: false,
             decorating: false,
             model,
@@ -198,6 +200,10 @@ impl RoomView {
         for shape in &mut self.highlight_shapes {
             shape.sort += HIGHLIGHT_DEPTH;
         }
+    }
+
+    pub fn floor_map(&self) -> Option<&FloorMap> {
+        self.map.as_ref()
     }
 
     pub fn revision(&self) -> u64 {

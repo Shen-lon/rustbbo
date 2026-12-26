@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use client::engine::Engine;
+use client::engine::options::RoomLighting;
 use client::host::{Event, Settings};
 use client::modules;
 use client::scene::dressing::Place;
@@ -55,7 +56,17 @@ impl Stage {
         let mut engine = Engine::new(settings, modules::register);
         engine.disable_ghost_cache = std::env::var_os("GHOST_RAW").is_some();
         engine.forget_options();
+        // Benchmark the room after the one-time lighting setup dialog has closed.
+        // forget_options above keeps this setting local to the test process.
+        engine.state.options.lights_told = true;
         engine.start();
+        engine.state.options.display.lighting = match std::env::var("GHOST_LIGHTING").as_deref() {
+            Ok("off") => Some(RoomLighting::Off),
+            Ok("soft") => Some(RoomLighting::Soft),
+            Ok("night") => Some(RoomLighting::Night),
+            Err(_) => None,
+            _ => panic!("GHOST_LIGHTING must be off, soft or night"),
+        };
         Self { engine, renderer, view }
     }
 
@@ -77,6 +88,14 @@ impl Stage {
     }
 
     fn verify(&self, count: usize, dx: i32) {
+        let scene = &self.engine.list.scene;
+        if let Some(mode) = self.engine.state.options.display.lighting {
+            assert_eq!(scene.filter.lighting.is_some(), mode != RoomLighting::Off, "room lighting did not match test mode");
+        }
+        if scene.filter.lighting.is_some() {
+            assert_eq!(scene.casts.len(), scene.quads.len());
+            assert_eq!(scene.surfaces.len(), scene.quads.len());
+        }
         let ghosts = &self.engine.state.dressing.ghosts;
         assert_eq!(ghosts.len(), count, "host refused or lost ghosts");
         for (i, g) in ghosts.iter().enumerate() {

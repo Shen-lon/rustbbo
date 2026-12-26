@@ -1,10 +1,12 @@
 pub mod area_selection;
 pub mod arrival;
+pub mod avatar_stage;
 pub mod camera_move;
 pub mod capture;
 pub mod chooser_highlight;
 pub mod dressing;
 pub mod holder_highlight;
+pub mod lighting;
 pub mod painter;
 pub mod path;
 pub mod placement;
