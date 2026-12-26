@@ -3,6 +3,7 @@ use assets::gamedata::color_index;
 use glam::DVec3;
 use room::furni::{FurniState, FurniVisualization};
 use room::wired_effect::{HighlightLook, HighlightType, Look};
+use std::sync::Arc;
 
 use super::painter::UNDYED;
 use crate::engine::pick::Target;
@@ -109,20 +110,42 @@ pub struct Ghost {
     pub look: GhostLook,
     pub place: Place,
     pub dress: Dress,
-    pub visual: FurniVisualization,
+    // Large selections should not instantiate thousands of animation engines
+    // before we have even looked up which furniture can share a static visual.
+    pub visual: Option<Arc<FurniVisualization>>,
+    pub(crate) seed: u64,
+    pub(crate) group_origin: Option<DVec3>,
+    pub(crate) shared_at: Option<(u16, render::TexRect)>,
 }
 
 impl Ghost {
     pub fn new(look: GhostLook, place: Place, seed: u64) -> Self {
+        Self { look, place, dress: Dress::default(), visual: None, seed, group_origin: None, shared_at: None }
+    }
+
+    pub(crate) fn new_visual(look: &GhostLook, seed: u64, dress: Dress) -> FurniVisualization {
         let mut visual = FurniVisualization::new(FurniState::new(look.degrees, look.state, color_index(&look.class)), seed);
         visual.receive(look.state, Default::default());
         visual.set_composed(true);
-        Self { look, place, dress: Dress::default(), visual }
+        visual.set_wired_look(dress.over_look(Look::default()));
+        visual
+    }
+
+    pub fn redress(&mut self, dress: Dress) {
+        if self.dress != dress {
+            self.dress = dress;
+            if self.shared_at.take().is_some() {
+                self.visual = None;
+            } else if let Some(visual) = self.visual.as_mut().and_then(Arc::get_mut) {
+                visual.set_wired_look(dress.over_look(Look::default()));
+            }
+        }
     }
 
     pub fn dressed(mut self, place: Place, dress: Dress) -> Self {
-        self.visual.set_wired_look(dress.over_look(Look::default()));
-        Self { place, dress, ..self }
+        self.place = place;
+        self.redress(dress);
+        self
     }
 }
 
@@ -198,7 +221,9 @@ mod tests {
             dressing.units.insert(index, Dress { touch, ..Dress::default() });
         }
         let through = Some(Look { click_through: true, ..Look::default() });
-        let seen = [1, 2, 3].map(|index| (dressing.look(Target::Unit(index), None).click_through, dressing.look(Target::Unit(index), through).click_through));
+        let seen = [1, 2, 3].map(|index| {
+            (dressing.look(Target::Unit(index), None).click_through, dressing.look(Target::Unit(index), through).click_through)
+        });
         assert_eq!(seen, [(false, true), (true, true), (false, false)]);
         assert_eq!([1, 2, 3, 4].map(|index| dressing.stops_clicks(Target::Unit(index))), [false, false, true, false]);
     }

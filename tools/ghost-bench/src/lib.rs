@@ -27,7 +27,7 @@ impl Bench {
         let words = words.trim();
         if let Some(size) = words.strip_prefix("load ") {
             Scenery.remove_ghosts();
-            let count = size.parse::<usize>().unwrap().min(5000);
+            let count = size.parse::<usize>().unwrap().min(10_000);
             #[cfg(feature = "groups")]
             {
                 let ghosts: Vec<_> = (0..count).map(item).collect();
@@ -61,10 +61,11 @@ impl Bench {
 #[cfg(feature = "interactive")]
 #[actions]
 impl Bench {
-    /// Show 500 ghosts, choose a count from 1 to 5000, shift by X tiles, or clear.
+    /// Show 500 ghosts, choose a count from 1 to 10000, shift by X tiles, or clear.
     #[command("ghostbench")]
     fn change(&mut self, words: Option<String>) {
         let input = words.as_deref().unwrap_or("").trim();
+        let input = if input == "10k" { "10000" } else { input };
         if input == "clear" {
             Scenery.remove_ghosts();
             self.items = None;
@@ -87,7 +88,7 @@ impl Bench {
             "" => 500,
             _ => input.strip_prefix("load ").unwrap_or(input).trim().parse::<usize>().unwrap_or_default(),
         };
-        if !(1..=5000).contains(&count) {
+        if !(1..=10_000).contains(&count) {
             Chat.notice("Try :ghostbench 500, :ghostbench shift 1 or :ghostbench clear.");
             return;
         }

@@ -23,7 +23,7 @@ use render::{DrawList, Renderer, Timing};
 
 use self::assets::AssetStore;
 use self::keybinds::{Action, Binding, Key, Mods, Press, Shortcut};
-use self::options::{InterfaceScale, Switch, Options, OptionsFile};
+use self::options::{InterfaceScale, Options, OptionsFile, Switch};
 use crate::host::{Access, Event, Frame, Link, Modules, Net, NetCommand, Phase, Screen, Settings, State, ToolbarIcon};
 use crate::windows::editing::{FieldId, FieldMemory};
 use ui::edit::Selection;
@@ -45,6 +45,7 @@ pub struct Engine {
     frame: Frame,
     stacking: Vec<render::Quad>,
     pub list: DrawList,
+    pub disable_ghost_cache: bool,
     gpu_memory_clock: f32,
     caret_key: (FieldId, usize, Selection),
     blurred: bool,
@@ -170,6 +171,7 @@ impl Engine {
             frame: Frame::default(),
             stacking: Vec::new(),
             list: DrawList::default(),
+            disable_ghost_cache: false,
             gpu_memory_clock: 0.0,
             caret_key: (FieldId::Chat, 0, Selection::default()),
             blurred: false,
@@ -532,6 +534,7 @@ impl Engine {
     }
 
     fn forget_drawings(&mut self, renderer: &mut Renderer) {
+        self.frame.painter.forget_ghosts(renderer);
         self.state.assets.forget_drawings();
         self.state.text.forget_drawings();
         self.state.compositions.forget_drawings(renderer);
@@ -555,6 +558,8 @@ impl Engine {
         self.list.clear();
         self.state.capture.collect(&self.frame.painter);
         let shown = (!self.state.capture.is_aimed()).then(|| self.state.screen.extent());
+        let native = shown.is_some() && self.state.screen.room_factor() == 1.0 && self.state.screen.zoom.in_percent() == 100;
+        self.frame.painter.compact_ghosts(renderer, native && !self.disable_ghost_cache);
         self.frame.painter.finish(&mut self.list, self.state.screen.center(), self.state.screen.room_factor(), shown);
         self.frame.painter.take_hits(&mut self.state.hits);
         self.list.append(&mut self.frame.overlay);

@@ -53,6 +53,7 @@ impl Stage {
         });
         let view = texture.create_view(&Default::default());
         let mut engine = Engine::new(settings, modules::register);
+        engine.disable_ghost_cache = std::env::var_os("GHOST_RAW").is_some();
         engine.forget_options();
         engine.start();
         Self { engine, renderer, view }
@@ -83,7 +84,7 @@ impl Stage {
             assert_eq!(p.x, (2 + (i % 10) as i32 + dx) as f64, "ghost {i} did not move");
             assert_eq!(p.y, (2 + i / 10 % 10) as f64);
             assert_eq!(p.z, (i / 100) as f64 * 0.125);
-            assert!(!g.visual.layers().is_empty(), "{} has no sprites", g.look.class);
+            assert!(g.visual.as_ref().is_some_and(|v| !v.layers().is_empty()), "{} has no sprites", g.look.class);
             assert_eq!(g.dress.opacity, 0.78);
             assert_eq!(g.look.class, ["chair_norja", "table_norja_med", "plant_big_cactus", "bed_polyfon"][i % 4]);
             assert_eq!(g.dress.outline, Some(0x49e2f3));
@@ -112,9 +113,15 @@ fn main() {
     println!("ghosts,mode,sample,client_ms,prepared_ms,total_ms,quads,draw_calls");
     for raw in args {
         let count: usize = raw.parse().unwrap();
-        assert!((1..=5000).contains(&count));
-        stage.frame(Some(format!(":ghostbench load {count}")));
-        stage.settle(80);
+        assert!((1..=10_000).contains(&count));
+        let loaded = stage.frame(Some(format!(":ghostbench load {count}")));
+        assert_eq!(stage.engine.state.dressing.ghosts.len(), count);
+        let mut settling = 0.0_f64;
+        for _ in 0..80 {
+            let frame = stage.frame(None);
+            settling = settling.max(frame.total);
+        }
+        eprintln!("load {count}: {:.3} ms, slowest settling frame {settling:.3} ms", loaded.total);
         stage.verify(count, 0);
         let report = |mode: &str, i: usize, s: Sample| {
             println!("{count},{mode},{i},{:.6},{:.6},{:.6},{},{}", s.client, s.ready, s.total, s.quads, s.draws);
@@ -148,6 +155,19 @@ fn main() {
             // unchanged frames from the reported cost of a movement frame.
             stage.settle(11);
             std::thread::sleep(PERIOD.saturating_sub(at.elapsed()));
+        }
+        if std::env::var_os("GHOST_STRESS").is_some() {
+            stage.frame(Some(":ghostbench shift 0".into()));
+            stage.verify(count, 0);
+            for i in 0..120 {
+                let dx = [1, 2, 3, 4, 3, 2, 1, 0, -1, -2, -1, 0][i % 12];
+                let s = stage.frame(Some(format!(":ghostbench shift {dx}")));
+                stage.verify(count, dx);
+                assert!(s.draws > 0);
+                report("drag", i, s);
+            }
+            stage.frame(Some(":ghostbench shift 0".into()));
+            stage.verify(count, 0);
         }
         eprintln!("verified {count} ghosts");
     }

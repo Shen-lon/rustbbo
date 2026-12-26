@@ -1,6 +1,8 @@
+use ahash::AHashMap;
 use assets::furni::{FurniModel, Visualization};
 use assets::gamedata::{base_class, color_index};
 use room::furni::{FurniState, cuboid, gift, pushable};
+use std::sync::Arc;
 
 use super::furni_labels::LabelLogic;
 use super::{FurniLayer, SHOW_HIGH_SCORE_IN_STATE, branding, chest_icons, composed, halved, step_on};
@@ -8,8 +10,8 @@ use crate::engine::pick::Target;
 use crate::host::{Ctx, Event, Frame, Placement};
 use crate::imaging::furni_image::IconLook;
 use crate::imaging::mannequin_image;
-use crate::scene::dressing::{Place, Visibility};
-use crate::scene::painter::{PlaneFill, UNDYED};
+use crate::scene::dressing::{Ghost, Place, Visibility};
+use crate::scene::painter::{Painter, PlaneFill, UNDYED};
 use crate::scene::placement::PurchaseSpot;
 use crate::wired::effects::{EffectTarget, LayerSet, sprite_filter};
 
@@ -200,6 +202,10 @@ impl FurniLayer {
         self.sync_guild_badges(&state.furni);
         frame.painter.set_light(0);
         frame.painter.set_dye(UNDYED);
+        let batch = state.dressing.ghosts.len() >= 512;
+        let start = frame.painter.items().len();
+        let mut templates = AHashMap::new();
+        let mut local = Painter::default();
         for (index, ghost) in (0..).zip(&mut state.dressing.ghosts) {
             let Some(content) = state.assets.furni(&ghost.look.class, &boot.gamedata) else { continue };
             if ghost.dress.visibility == Visibility::Hidden {
@@ -210,14 +216,72 @@ impl FurniLayer {
                 Place::Wall(location) => view.wall_screen(location),
             };
             let (Some(sheet), Some((sx, sy, depth))) = (content.loaded.sheet, spot) else { continue };
-            ghost.visual.update(content.kind, &content.loaded.library, i32::from(scale), now);
             let at = [sx as f32 + center[0], sy as f32 + center[1]];
+            // Keep the screen-X tie-breaker at the initial position of a rigid
+            // group. Depth itself must still reflect Z, displacement and movement.
+            // Apply this to all its members, even those with individual animation.
+            let depth = match (batch, ghost.place, ghost.group_origin) {
+                (true, Place::Floor(current), Some(original)) if original != current => {
+                    let x = view.geometry.screen_point(original).x.round().abs();
+                    (x - sx.abs()).mul_add(12e-8, depth)
+                }
+                _ => depth,
+            };
+            let library = &content.loaded.library;
             frame.painter.set_dye(ghost.dress.dye);
-            frame.painter.layers(sheet, at, depth, ghost.visual.layers(), None);
-            let set = LayerSet { layers: ghost.visual.body_layers(), sheet, image: None, at, depth };
-            self.glow.draw(&mut frame.painter, &mut state.compositions, EffectTarget::Ghost(index), ghost.visual.wired_look(), set);
+            if batch && ghost.dress.dye == UNDYED && library.furni.as_ref().is_some_and(room::furni::shareable_preview) {
+                // A template uses local pixel coordinates and relative sprite depths.
+                // Keep one entry per distinct look and paint for this frame only.
+                let key = (
+                    ghost.look.class.as_str(),
+                    ghost.look.degrees,
+                    ghost.look.state,
+                    sheet,
+                    ghost.dress.opacity.to_bits(),
+                    ghost.dress.outline,
+                    ghost.dress.dye,
+                );
+                let (shared, sprites) = templates.entry(key).or_insert_with(|| {
+                    let visual = if ghost.shared_at == Some((scale, sheet))
+                        && let Some(v) = &ghost.visual
+                    {
+                        Arc::clone(v)
+                    } else {
+                        let mut v = Ghost::new_visual(&ghost.look, ghost.seed, ghost.dress);
+                        v.update(content.kind, library, i32::from(scale), now);
+                        Arc::new(v)
+                    };
+                    local.clear();
+                    local.layers(sheet, [0.; 2], 0., visual.layers(), None);
+                    let set = LayerSet { layers: visual.body_layers(), sheet, image: None, at: [0.; 2], depth: 0. };
+                    self.glow.draw(&mut local, &mut state.compositions, EffectTarget::Ghost(index), visual.wired_look(), set);
+                    (visual, local.items().to_vec())
+                });
+                if !ghost.visual.as_ref().is_some_and(|v| Arc::ptr_eq(v, shared)) {
+                    ghost.visual = Some(Arc::clone(shared));
+                }
+                ghost.shared_at = Some((scale, sheet));
+                for &(delta, mut quad) in sprites.iter() {
+                    quad.origin[0] += at[0];
+                    quad.origin[1] += at[1];
+                    frame.painter.push(depth + delta, quad);
+                }
+                continue;
+            }
+            if ghost.shared_at.take().is_some() {
+                ghost.visual = None;
+            }
+            let visual = ghost.visual.get_or_insert_with(|| Arc::new(Ghost::new_visual(&ghost.look, ghost.seed, ghost.dress)));
+            let visual = Arc::get_mut(visual).expect("animated ghosts own their visual");
+            visual.update(content.kind, library, i32::from(scale), now);
+            frame.painter.layers(sheet, at, depth, visual.layers(), None);
+            let set = LayerSet { layers: visual.body_layers(), sheet, image: None, at, depth };
+            self.glow.draw(&mut frame.painter, &mut state.compositions, EffectTarget::Ghost(index), visual.wired_look(), set);
         }
         frame.painter.set_dye(UNDYED);
+        if batch {
+            frame.painter.mark_ghosts(start);
+        }
         self.chest_icons.retain(|id| state.furni.floor.contains_key(&id));
         self.screens.retain(&mut state.assets, state.furni.revision, |id| state.furni.floor.contains_key(&id));
         self.composed.retain(state.furni.revision, |id| state.furni.floor.contains_key(&id));

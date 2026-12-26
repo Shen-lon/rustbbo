@@ -1,3 +1,5 @@
+mod ghosts;
+
 use assets::furni::Ink;
 use render::{Blend, DrawList, Filter, Quad, SceneFilter, TexRect};
 
@@ -50,6 +52,7 @@ pub enum Owner {
 }
 
 pub struct Painter {
+    ghost_layers: ghosts::GhostLayers,
     items: Vec<(f64, Quad)>,
     lights: Vec<u8>,
     light: u8,
@@ -67,6 +70,7 @@ pub struct Painter {
 impl Default for Painter {
     fn default() -> Self {
         Self {
+            ghost_layers: ghosts::GhostLayers::default(),
             items: Vec::new(),
             lights: Vec::new(),
             light: 0,
@@ -85,6 +89,7 @@ impl Default for Painter {
 
 impl Painter {
     pub fn clear(&mut self) {
+        self.ghost_layers.span = 0..0;
         self.items.clear();
         self.lights.clear();
         self.light = 0;
@@ -282,12 +287,15 @@ impl Painter {
         list.quads.extend(self.colors.backdrop);
         let start = list.quads.len();
         let items = &self.items;
-        list.extend_from(&self.filters, self.order.iter().map(|&(_, i)| zoomed(items[i as usize].1, pivot, z)).map(|mut q| {
-            if tint != WHITE && q.blend != Blend::Add {
-                q.color = dyed(q.color, tint);
-            }
-            q
-        }));
+        list.extend_from(
+            &self.filters,
+            self.order.iter().map(|&(_, i)| zoomed(items[i as usize].1, pivot, z)).map(|mut q| {
+                if tint != WHITE && q.blend != Blend::Add {
+                    q.color = dyed(q.color, tint);
+                }
+                q
+            }),
+        );
         if self.scene.is_active() {
             list.scene.quads = start..list.quads.len();
             list.scene.filter = self.scene;

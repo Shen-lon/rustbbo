@@ -21,6 +21,12 @@ mod visualization;
 use std::fmt::Write;
 
 use assets::furni::Ink;
+
+/// Plain static furniture has no time-dependent logic or per-instance animation.
+pub fn shareable_preview(model: &assets::furni::FurniModel) -> bool {
+    model.visualization == assets::furni::Visualization::Static && matches!(logic::Logic::of(model), logic::Logic::Plain)
+}
+
 use assets::library::{AssetFrame, Library};
 use proto::messages::StuffValues;
 
@@ -132,20 +138,11 @@ impl Visualizer {
         self.icon_layers_with(kind, library, color_id, None, out);
     }
 
-    pub fn icon_layers_with(
-        &mut self,
-        kind: &str,
-        library: &Library,
-        color_id: u16,
-        requested: Option<&GuildData>,
-        out: &mut Vec<Layer>,
-    ) {
+    pub fn icon_layers_with(&mut self, kind: &str, library: &Library, color_id: u16, requested: Option<&GuildData>, out: &mut Vec<Layer>) {
         out.clear();
         let model = library.furni.as_ref();
         let size = model.and_then(|m| m.icon());
-        let guild = model
-            .filter(|m| visualization::wears_guild(m.visualization))
-            .map(|_| requested.cloned().unwrap_or_default());
+        let guild = model.filter(|m| visualization::wears_guild(m.visualization)).map(|_| requested.cloned().unwrap_or_default());
         let direction = size.map_or(0, |s| s.direction(0));
         let count = size.map_or(1, |s| s.layer_count().max(1));
         for index in 0..count {
@@ -186,15 +183,7 @@ impl Visualizer {
         self.layers_with(kind, library, scale, look, StillExtras::default(), out);
     }
 
-    pub fn layers_with(
-        &mut self,
-        kind: &str,
-        library: &Library,
-        scale: u16,
-        look: &FurniState,
-        extras: StillExtras,
-        out: &mut Vec<Layer>,
-    ) {
+    pub fn layers_with(&mut self, kind: &str, library: &Library, scale: u16, look: &FurniState, extras: StillExtras, out: &mut Vec<Layer>) {
         let StillExtras { values, image } = extras;
         self.still.reset(look.clone(), STILL_SEED);
         self.still.set_guild_badge_image(image);

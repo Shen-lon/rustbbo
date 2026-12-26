@@ -420,10 +420,10 @@ How you see the room. Nobody else sees it, and everything goes back when the plu
 | `Scenery.show_ghost(code: impl ToString, tile: impl Into<Tile>, direction: Direction, state: i32)` | Shows a furni that only you see and nobody can touch, by its code. `class.show_ghost(…)` does the same. One of the wall hangs on the wall behind the tile: on the left one when it looks to the `East`, and on the right one to the `South`. |  |
 | `Scenery.remove_ghosts()` | Takes away the ghosts of the plugin. |  |
 | `Scenery.pretend(things: &Things, guise: Guise)` | Shows some things as something they are not. `user.pretend_dance(…)` and `furni.pretend_state(…)` do the same. |  |
-| `Scenery.place_ghost(ghost: &Ghost) -> GhostId` | Puts a ghost in the room, with its height and its paint. `class.ghost(tile).show()` does the same. When the plugin has 5000, no more are seen. |  |
+| `Scenery.place_ghost(ghost: &Ghost) -> GhostId` | Puts a ghost in the room, with its height and its paint. `class.ghost(tile).show()` does the same. When the plugin has 10000, no more are seen. |  |
 | `Scenery.change_ghost(id: GhostId, ghost: &Ghost)` | Makes a ghost like another one. `id.change(&ghost)` does the same. |  |
 | `Scenery.remove_ghost(id: GhostId)` | Takes away one ghost. `id.remove()` does the same. |  |
-| `Scenery.place_ghost_group(ghosts: &[Ghost]) -> Option<GhostGroup>` | Shows a group atomically, sharing the 5000-ghost limit with individual ghosts. |  |
+| `Scenery.place_ghost_group(ghosts: &[Ghost]) -> Option<GhostGroup>` | Shows a group atomically, sharing the 10000-ghost limit with individual ghosts. |  |
 | `Scenery.move_ghost_group(group: GhostGroup, offset: impl Into<Tile>, dz: f32)` | Sets the whole group's offset from its initial positions, in tiles. |  |
 | `Scenery.remove_ghost_group(group: GhostGroup)` | Removes only the ghosts in this group. |  |
 

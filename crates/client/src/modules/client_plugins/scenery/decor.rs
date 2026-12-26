@@ -7,7 +7,7 @@ use plugins::room::{Direction, Ghost, Guise, Paint, Things};
 use crate::scene::dressing::{Light, Visibility};
 
 const MOST_PAINTS: usize = 2000;
-const MOST_GHOSTS: usize = 5000;
+const MOST_GHOSTS: usize = 10_000;
 const LONGEST_WORDS: usize = 500;
 
 fn words_of(things: &Things) -> usize {
@@ -24,7 +24,7 @@ pub struct GhostFurni {
     pub ghost: Ghost,
     // Local handles can overlap across plugins and reloads. Visual keys never do.
     pub key: u64,
-    group: Option<u32>,
+    pub(super) group: Option<u32>,
 }
 
 fn stamp() -> u64 {

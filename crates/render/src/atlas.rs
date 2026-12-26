@@ -167,6 +167,15 @@ impl Atlas {
         }
     }
 
+    /// Atlas rectangles updated since the last frame preparation.
+    /// None means there were too many writes to track individually.
+    pub fn recent_writes(&self) -> Option<&[TexRect]> {
+        match &self.writes {
+            Writes::Noted(rects) => Some(rects),
+            Writes::TooMany => None,
+        }
+    }
+
     pub fn generation(&self) -> u64 {
         self.generation
     }
@@ -369,8 +378,10 @@ mod tests {
         let Some(mut renderer) = headless() else { return };
         let size = super::MAX_PICTURE_SIZE;
         let colors: Vec<[u8; 4]> = (1..=9).map(|n| [n * 20, 255 - n * 20, n, 255]).collect();
-        let mut pictures: Vec<_> =
-            colors.iter().map(|color| (*color, renderer.upload(size, size, &color.repeat((size * size) as usize)).expect("upload"))).collect();
+        let mut pictures: Vec<_> = colors
+            .iter()
+            .map(|color| (*color, renderer.upload(size, size, &color.repeat((size * size) as usize)).expect("upload")))
+            .collect();
         let before = renderer.atlas.capacity;
         for (_, region) in pictures.drain(1..8) {
             renderer.free(region);

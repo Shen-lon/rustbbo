@@ -245,10 +245,9 @@ impl Scenery {
             for ((item, offset), image) in entries().zip(shown) {
                 let g = &item.ghost;
                 image.place = floor(g.tile.x.saturating_add(offset.dx), g.tile.y.saturating_add(offset.dy), g.height, offset.dz);
-                let next = dress(Costume { paint: g.paint, ..Costume::default() }, 0.0);
-                if image.dress != next {
-                    image.dress = next;
-                    image.visual.set_wired_look(next.over_look(Default::default()));
+                // Groups are immutable apart from the shared offset.
+                if item.group.is_none() {
+                    image.redress(dress(Costume { paint: g.paint, ..Costume::default() }, 0.0));
                 }
             }
             return;
@@ -273,10 +272,12 @@ impl Scenery {
             } else {
                 (floor(x, y, g.height, offset.dz), facing)
             };
-            let image = old
+            let mut image = old
                 .remove(&item.key)
                 .filter(|image| image.look.degrees == angle)
                 .unwrap_or_else(|| Ghost::new(GhostLook { class: g.code.clone(), degrees: angle, state: g.state }, place, seed));
+            image.group_origin =
+                item.group.and_then(|_| g.height).map(|height| DVec3::new(f64::from(g.tile.x), f64::from(g.tile.y), f64::from(height)));
             self.visual_keys.push(item.key);
             shown.push(image.dressed(place, dress(Costume { paint: g.paint, ..Costume::default() }, 0.0)));
         }
