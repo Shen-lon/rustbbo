@@ -217,7 +217,7 @@ impl FriendBarModule {
 
     fn right_click(&self, ctx: &mut Ctx, x: i32, y: i32) {
         if let Some(bar) = &self.bar
-            && let Some(tab) = bar.tab_at(x, y)
+            && let Some(tab) = bar.tab_at(&ctx.state.ui, x, y)
         {
             Self::ask_menu(ctx, bar, tab);
         }
@@ -226,7 +226,7 @@ impl FriendBarModule {
     fn click(&mut self, ctx: &mut Ctx, x: i32, y: i32) {
         let Some(bar) = self.bar.as_mut() else { return };
         let path = bar.window.hit(x, y).unwrap_or_default();
-        let tab = bar.tab_at(x, y);
+        let tab = bar.tab_at(&ctx.state.ui, x, y);
         let owner = tab.or_else(|| bar.tabs.iter().copied().find(|tab| path.contains(&tab.node_name())));
         if let Some(Tab::Friend(id)) = owner.filter(|_| is_on_game(&bar.window, (x, y), &path)) {
             bar.selected = None;
@@ -297,13 +297,13 @@ impl FriendBarModule {
         }
     }
 
-    fn press(&mut self, x: i32, y: i32) {
+    fn press(&mut self, frame: &ui::window::Frame, x: i32, y: i32) {
         let Some(bar) = self.bar.as_mut() else { return };
         if let Some(page) = bar.page_at(x, y) {
             bar.turn(page);
             self.dirty = true;
         }
-        if bar.selected.is_some() && bar.tab_at(x, y).is_none() {
+        if bar.selected.is_some() && bar.tab_at(frame, x, y).is_none() {
             bar.selected = None;
             self.dirty = true;
         }
@@ -405,12 +405,12 @@ impl Module<Client> for FriendBarModule {
             }
             Event::Hover { x, y } => {
                 if let Some(bar) = self.bar.as_mut() {
-                    bar.hover(x as i32, y as i32);
+                    bar.hover(&ctx.state.ui, x as i32, y as i32);
                 }
             }
             Event::Click { x, y } => self.click(ctx, x as i32, y as i32),
             Event::RightClick { x, y } => self.right_click(ctx, x as i32, y as i32),
-            Event::Press { x, y } => self.press(x as i32, y as i32),
+            Event::Press { x, y } => self.press(&ctx.state.ui, x as i32, y as i32),
             _ => {}
         }
     }
@@ -471,6 +471,7 @@ impl Module<Client> for FriendBarModule {
         WindowPainter::new(ui, &mut state.assets, &mut state.text, &mut frame.overlay)
             .with_bitmaps(&slots)
             .window(&mut bar.window, &mut state.ui);
+        bar.claim_expansion(&mut state.ui);
         state.spotlight.offer(Source::FriendBar, &bar.window);
     }
 }

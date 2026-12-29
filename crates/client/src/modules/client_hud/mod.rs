@@ -6,8 +6,10 @@ mod views;
 use crate::content::localization::Params;
 use framework::{Manifest, Module, ModuleDef};
 use render::Quad;
-use ui::window::Window;
+use ui::layout::Node;
 use ui::property;
+use ui::skin::Rect;
+use ui::window::Window;
 
 use self::reminder::ChatReminder;
 use self::styles::{Cells, Pick, StyleSelector};
@@ -50,6 +52,16 @@ fn chat_origin(width: i32, height: i32, hud: HudLayout) -> (i32, i32) {
         Some(x) => (x, height - BOTTOM_DOCKED),
         None => ((width / 2 - CHAT_WIDTH / 2).max(hud.room_tools_right + GAP), height - BOTTOM_RAISED),
     }
+}
+
+fn chat_window(root: Node) -> Window {
+    let mut window = Window::new(root);
+    for name in HIDDEN {
+        window.show(name, false);
+    }
+    window.resize(CHAT_WIDTH, CHAT_HEIGHT);
+    window.empty_corner = Some(Rect::new(0, 0, CHAT_WIDTH, INPUT_TOP));
+    window
 }
 
 #[derive(Default)]
@@ -133,15 +145,8 @@ impl Hud {
         let Some(boot) = ctx.state.boot.as_ref() else { return };
         let ui = &boot.content.ui;
         self.styles_enabled = boot.gamedata.variables.get(STYLES_ENABLED).as_deref() == Some("true");
-        let mut root = ui.chat_input.root.clone();
-        for name in HIDDEN {
-            if let Some(n) = root.find_mut(name) {
-                n.visible = false;
-            }
-        }
-        root.resize(CHAT_WIDTH, CHAT_HEIGHT);
-        self.paper = root.find(INPUT_BORDER).and_then(|border| border.color);
-        let mut window = Window::new(root);
+        let mut window = chat_window(ui.chat_input.root.clone());
+        self.paper = window.root.find(INPUT_BORDER).and_then(|border| border.color);
         window.reword(&ctx.state.ui.wording);
         self.chat_input = Some(window);
     }
@@ -374,13 +379,10 @@ impl Module<Client> for Hud {
         window.origin.1 -= self.reminder.lift(now_ms);
         let origin = window.origin;
         self.habbicons.update_button(window, &mut state.habbicons, &mut state.assets, ui, &mut state.text);
-        let area = ui::skin::Rect::new(origin.0, origin.1 + INPUT_TOP, CHAT_WIDTH, CHAT_HEIGHT - INPUT_TOP);
         let set_icon = [(habbicons::SET_ICON, self.habbicons.set_icon())];
-        crate::windows::WindowPainter::new(ui, &mut state.assets, &mut state.text, &mut frame.overlay).with_bitmaps(&set_icon).window_in(
-            window,
-            area,
-            &mut state.ui,
-        );
+        crate::windows::WindowPainter::new(ui, &mut state.assets, &mut state.text, &mut frame.overlay)
+            .with_bitmaps(&set_icon)
+            .window(window, &mut state.ui);
         state.hud.chat_top = Some(origin.1 + INPUT_TOP);
         state.hud.chat_input = Some(window.bounds());
         state.hud.chat_reminder = window.rect_of(INPUT).filter(|_| self.reminder.is_nudging());
@@ -413,6 +415,21 @@ mod tests {
         chat_reminder: None,
         infostand: None,
     };
+
+    #[test]
+    fn the_space_above_the_chat_input_stays_open_to_the_room() {
+        let mut chat = chat_window(Node::default());
+        chat.origin = (100, 200);
+        let mut frame = ui::window::Frame::default();
+        frame.begin();
+        chat.claim(&mut frame, 0..1);
+        frame.end();
+        let top = chat.origin.1 + INPUT_TOP;
+        assert!(!frame.covers(120, top - 1));
+        assert!(!chat.contains(120, top - 1));
+        assert!(frame.under_window(120, top));
+        assert!(chat.accepts(&frame, 120, top));
+    }
 
     #[test]
     fn the_chat_goes_in_the_bar_whenever_it_fits() {

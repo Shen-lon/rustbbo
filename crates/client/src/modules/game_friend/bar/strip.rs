@@ -1,7 +1,7 @@
 use assets::gamedata::Gamedata;
 use avatar::figure::FigureEntry;
 use ui::layout::Node;
-use ui::window::Window;
+use ui::window::{Frame, Window};
 
 use super::activity::{self, Activities};
 
@@ -302,15 +302,23 @@ impl FriendBar {
         self.window.origin = (width - self.reserved() - root.x, height - (root.h + BOTTOM_OFFSET) - root.y);
     }
 
-    pub fn tab_at(&self, x: i32, y: i32) -> Option<Tab> {
-        self.tabs
-            .iter()
-            .copied()
-            .find(|t| self.window.rect_of(&t.node_name()).is_some_and(|r| x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h))
+    pub fn claim_expansion(&self, frame: &mut Frame) {
+        let Some(mut area) = self.selected.and_then(|tab| self.window.rect_of(&tab.node_name())) else { return };
+        area.h = self.window.bounds().y - area.y;
+        if !self.collapsed && !area.is_empty() {
+            frame.claim_window(self.window.id(), self.window.context, area, None, 0..0);
+        }
     }
 
-    pub fn hover(&mut self, x: i32, y: i32) {
-        let hovered = self.tab_at(x, y).filter(|t| Some(*t) != self.selected);
+    pub fn tab_at(&self, frame: &Frame, x: i32, y: i32) -> Option<Tab> {
+        if !frame.topmost(self.window.id(), x, y) {
+            return None;
+        }
+        self.tabs.iter().copied().find(|t| self.window.rect_of(&t.node_name()).is_some_and(|r| r.contains(x, y)))
+    }
+
+    pub fn hover(&mut self, frame: &Frame, x: i32, y: i32) {
+        let hovered = self.tab_at(frame, x, y).filter(|t| Some(*t) != self.selected);
         if hovered == self.hovered {
             return;
         }
@@ -360,6 +368,36 @@ mod tests {
             furnidata: Furnidata::default(),
             resources: ahash::AHashMap::default(),
             pets: Default::default(),
+        }
+    }
+
+    #[test]
+    fn the_expanded_tab_takes_the_click_over_chat_until_it_closes() {
+        let mut bar = FriendBar::new(templates());
+        let tab = Tab::Find(0);
+        let mut frame = Frame::default();
+        let mut chat = Window::new(named("chat", "container", 40, vec![]));
+        chat.origin = (0, 100);
+        frame.begin();
+        chat.claim(&mut frame, 0..1);
+        frame.end();
+
+        for selected in [Some(tab), None] {
+            bar.selected = selected;
+            bar.rebuild(&[], 1000, &gamedata(), &Node::default());
+            bar.window.origin = (0, 150);
+            frame.begin();
+            bar.window.claim(&mut frame, 0..1);
+            bar.claim_expansion(&mut frame);
+            chat.claim(&mut frame, 1..2);
+            frame.end();
+
+            let mut paint = vec!["bar", "chat"];
+            frame.restack(&mut paint, &mut Vec::new());
+            assert_eq!(paint, ["chat", "bar"]);
+            assert_eq!(bar.tab_at(&frame, 30, 120), selected);
+            assert_eq!(chat.accepts(&frame, 30, 120), selected.is_none());
+            assert!(!frame.covers(150, 120));
         }
     }
 
