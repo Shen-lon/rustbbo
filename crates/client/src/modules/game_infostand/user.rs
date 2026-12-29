@@ -13,7 +13,7 @@ use super::bot_view::{self, Kind};
 use super::{added, place};
 use super::worn_collectibles::WornCards;
 use super::user_view::{self, AVATAR_SLOT, BADGE_SLOTS, CLOSE, Content, MOTTO_EDITED_COLOR, MOTTO_UNCHANGED_COLOR};
-use crate::host::{Ctx, Event, Focus, Frame, State};
+use crate::host::{Access, Ctx, Event, Focus, Frame, State};
 use crate::content::localization::{Params, fill};
 use crate::imaging::group_badge::BadgeAsset;
 use crate::imaging::portrait::Faces;
@@ -93,8 +93,8 @@ fn flag(ctx: &Ctx, key: &str) -> bool {
     ctx.state.boot.as_ref().and_then(|b| b.gamedata.variables.get(key)).is_some_and(|v| v.eq_ignore_ascii_case("true") || v == "1")
 }
 
-fn typed_motto(state: &State) -> Option<&str> {
-    state.focus.as_ref().filter(|focus| focus.is(OWNER, MOTTO_FIELD)).map(|focus| focus.text.as_str())
+fn focused_motto(state: &State) -> Option<&Focus> {
+    state.focus.as_ref().filter(|focus| focus.is(OWNER, MOTTO_FIELD))
 }
 
 fn text(ctx: &Ctx, key: &str) -> Option<String> {
@@ -147,6 +147,7 @@ impl UserStand {
         let Some(boot) = ctx.state.boot.as_ref() else { return false };
         let user_id = unit.info.web_id;
         if !self.shows(index) || self.user_id != user_id || self.kind != kind {
+            ctx.state.focus.take_if(|focus| focus.is(OWNER, MOTTO_FIELD));
             self.badges = Default::default();
             self.glows.clear();
             self.badges_loaded = kind != Kind::User;
@@ -162,7 +163,13 @@ impl UserStand {
         if kind == Kind::Rentable {
             bot_view::prepare_rentable(&mut window);
         }
+        self.own = ctx.state.me.as_ref().is_some_and(|m| m.id == user_id);
         if kind == Kind::User {
+            if !self.own
+                && let Some(motto) = window.node_mut("motto_text")
+            {
+                motto.vars.insert("editable".into(), "false".into());
+            }
             self.worn.clone_from(&unit.info.collectibles);
             self.cards.update(&mut window, &self.worn, &boot.gamedata.furnidata);
         }
@@ -173,7 +180,6 @@ impl UserStand {
         self.shown = None;
         self.index = index;
         self.user_id = user_id;
-        self.own = ctx.state.me.as_ref().is_some_and(|m| m.id == user_id);
         self.pending_motto = None;
         self.kind = kind;
         match kind {
@@ -200,11 +206,21 @@ impl UserStand {
         self.avatar_size = (0, 0);
     }
 
-    pub fn event(&mut self, ctx: &Ctx, event: &Event) {
+    pub fn event(&mut self, ctx: &mut Ctx, event: &Event) {
         if let Event::KeyDown { .. } | Event::Press { .. } = event {
             let at = if let Event::Press { x, y } = *event { (x as i32, y as i32) } else { (0, 0) };
             let path = self.window.as_ref().and_then(|window| window.hit(at.0, at.1)).unwrap_or_default();
             self.cards.event(&ctx.state.ui, &path, event);
+            if matches!(event, Event::Press { .. })
+                && self.kind == Kind::User
+                && !self.own
+                && has(&path, "motto_text")
+                && let Some(window) = self.window.as_ref().filter(|w| w.accepts(&ctx.state.ui, at.0, at.1))
+                && let Some(motto) = window.root.find("motto_text").filter(|m| !m.caption.is_empty())
+                && focused_motto(ctx.state).is_none()
+            {
+                ctx.state.focus = Some(Focus::reading(OWNER, MOTTO_FIELD, motto.caption.clone()));
+            }
         }
     }
 
@@ -213,9 +229,7 @@ impl UserStand {
         self.window = None;
         self.details = None;
         self.glows.clear();
-        if ctx.state.focus.as_ref().is_some_and(|f| f.is(OWNER, MOTTO_FIELD)) {
-            ctx.state.focus = None;
-        }
+        ctx.state.focus.take_if(|focus| focus.is(OWNER, MOTTO_FIELD));
     }
 
     pub fn badges(&mut self, ctx: &Ctx, badges: &UserBadges) {
@@ -295,7 +309,7 @@ impl UserStand {
     }
 
     fn limit_typed_motto(&self, ctx: &mut Ctx) {
-        let typed = ctx.state.focus.as_mut().filter(|f| self.kind == Kind::User && f.is(OWNER, MOTTO_FIELD));
+        let typed = ctx.state.focus.as_mut().filter(|f| self.kind == Kind::User && f.is(OWNER, MOTTO_FIELD) && f.access == Access::Edit);
         if let Some(focus) = typed.filter(|focus| focus.text.chars().count() > MAX_MOTTO_CHARS) {
             focus.text = focus.text.chars().take(MAX_MOTTO_CHARS).collect();
         }
@@ -309,7 +323,7 @@ impl UserStand {
         let badge = code.and_then(|code| state.social.group_badge_assets.get(code)).map(BadgeAsset::key);
         Some(subject((
             (boot, self.index, self.own, &info.name, &info.figure, info.achievement_score, carried),
-            (&info.motto, &self.pending_motto, typed_motto(state)),
+            (&info.motto, &self.pending_motto, focused_motto(state).map(|f| &f.text)),
             (&self.badges, self.badges_loaded, code, badge),
         )))
     }
@@ -325,13 +339,13 @@ impl UserStand {
         }
         let unit = ctx.state.units.get(self.index)?;
         let placeholder = text(ctx, "infostand.motto.change").unwrap_or_default();
-        let motto = match typed_motto(ctx.state) {
-            Some(typed) => (typed.to_owned(), MOTTO_EDITED_COLOR, true),
-            None => {
+        let motto = match focused_motto(ctx.state) {
+            Some(focus) if focus.access == Access::Edit => (focus.text.clone(), MOTTO_EDITED_COLOR, true),
+            focus => {
                 let current = self.pending_motto.clone().filter(|m| *m != unit.info.motto).unwrap_or_else(|| unit.info.motto.clone());
                 match current.is_empty() && self.own {
                     true => (placeholder, MOTTO_EDITED_COLOR, false),
-                    false => (current, MOTTO_UNCHANGED_COLOR, false),
+                    false => (current, MOTTO_UNCHANGED_COLOR, focus.is_some()),
                 }
             }
         };
@@ -367,7 +381,10 @@ impl UserStand {
     }
 
     pub fn submit(&mut self, ctx: &mut Ctx) {
-        let Some(focus) = ctx.state.focus.take().filter(|f| f.is(OWNER, MOTTO_FIELD)) else { return };
+        if self.kind != Kind::User || !self.can_edit(ctx) {
+            return;
+        }
+        let Some(focus) = ctx.state.focus.take_if(|f| f.is(OWNER, MOTTO_FIELD) && f.access == Access::Edit) else { return };
         let now = ctx.time();
         let placeholder = text(ctx, "infostand.motto.change").unwrap_or_default();
         let ready = self.last_motto_change.is_none_or(|t| now - t > MOTTO_CHANGE_MIN_INTERVAL);
@@ -482,10 +499,11 @@ impl UserStand {
         if self.window.is_none() {
             return;
         }
-        if ctx.state.units.get(self.index).is_none() {
+        let Some(unit) = ctx.state.units.get(self.index).filter(|unit| unit.info.web_id == self.user_id) else {
             self.close(ctx);
             return;
-        }
+        };
+        ctx.state.focus.take_if(|f| f.is(OWNER, MOTTO_FIELD) && f.access == Access::Read && f.text != unit.info.motto);
         self.limit_typed_motto(ctx);
         let subject = self.subject(ctx.state);
         let is_current = self.shown.is_some() && subject.is_some() && self.shown_subject == subject;
@@ -552,7 +570,60 @@ impl UserStand {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::engine::Engine;
     use proto::messages::WornBadge;
+    use ui::edit::Key;
+
+    fn motto_stand(motto: &str) -> (UserStand, Event) {
+        let mut window = user_view::prepare(&crate::views::fixture(include_str!("views/user_view.html")));
+        window.caption("motto_text", motto.to_owned());
+        user_view::fit(&mut window);
+        let rect = window.rect_of("motto_text").unwrap();
+        let press = Event::Press { x: (rect.x + 5) as f32, y: (rect.y + 10) as f32 };
+        (UserStand { window: Some(window), ..UserStand::default() }, press)
+    }
+
+    #[test]
+    fn another_players_motto_can_be_selected_and_copied_on_the_first_press_but_never_edited_or_submitted() {
+        let mut engine = Engine::new(Default::default(), |_| {});
+        let mut ctx = Ctx { state: &mut engine.state, bus: &mut engine.modules.bus, module: OWNER };
+        let motto = "Café and stars ★".repeat(3);
+        let (mut stand, press) = motto_stand(&motto);
+        stand.event(&mut ctx, &press);
+        assert_eq!(focused_motto(ctx.state).unwrap().access, Access::Read);
+        stand.limit_typed_motto(&mut ctx);
+        ctx.state.edit(Key::SelectAll, Default::default());
+        assert_eq!(ctx.state.edit(Key::Copy, Default::default()).clipboard.as_deref(), Some(motto.as_str()));
+        for key in [Key::Cut, Key::Backspace, Key::Delete] {
+            assert_eq!(ctx.state.edit(key, Default::default()), Default::default());
+        }
+        assert!(!ctx.state.type_text("paste"));
+        stand.submit(&mut ctx);
+        assert_eq!(focused_motto(ctx.state).unwrap().text, motto);
+        assert_eq!(stand.pending_motto, None);
+        stand.close(&mut ctx);
+        assert!(ctx.state.focus.is_none());
+    }
+
+    #[test]
+    fn read_only_selection_skips_empty_mottos_bots_and_the_owners_editor() {
+        let mut engine = Engine::new(Default::default(), |_| {});
+        let mut ctx = Ctx { state: &mut engine.state, bus: &mut engine.modules.bus, module: OWNER };
+        let (mut empty, press) = motto_stand("");
+        empty.event(&mut ctx, &press);
+        assert!(ctx.state.focus.is_none());
+        let (mut stand, press) = motto_stand("hello");
+        for (kind, own) in [(Kind::Bot, false), (Kind::Rentable, false), (Kind::User, true)] {
+            stand.kind = kind;
+            stand.own = own;
+            stand.event(&mut ctx, &press);
+            assert!(ctx.state.focus.is_none());
+        }
+        ctx.state.focus = Some(Focus::new(OWNER, MOTTO_FIELD, "a".repeat(MAX_MOTTO_CHARS)));
+        assert!(ctx.state.type_text("b"));
+        stand.limit_typed_motto(&mut ctx);
+        assert_eq!(focused_motto(ctx.state).unwrap().text, "a".repeat(MAX_MOTTO_CHARS));
+    }
 
     #[test]
     fn worn_badges_fill_their_one_based_slots() {
