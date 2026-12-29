@@ -192,9 +192,14 @@ impl RoomTools {
         self.repopulate();
     }
 
-    fn toggle_share(&mut self, ctx: &Ctx) {
-        if self.share.take().is_some() {
-            return;
+    fn close_share(&mut self, ctx: &mut Ctx) {
+        self.share = None;
+        ctx.state.focus.take_if(|focus| focus.is(ctx.module, share::EMBED_DIRECT));
+    }
+
+    fn toggle_share(&mut self, ctx: &mut Ctx) {
+        if self.share.is_some() {
+            return self.close_share(ctx);
         }
         let Some(boot) = ctx.state.boot.as_ref() else { return };
         let screen = ctx.state.screen.size();
@@ -212,7 +217,7 @@ impl RoomTools {
     fn click(&mut self, ctx: &mut Ctx, x: i32, y: i32) {
         if let Some(share) = self.share.as_ref().filter(|s| s.window.accepts(&ctx.state.ui, x, y)) {
             if share.window.hit(x, y).is_some_and(|p| is_close(&p)) {
-                self.share = None;
+                self.close_share(ctx);
             }
             return;
         }
@@ -361,7 +366,7 @@ impl Module<Client> for RoomTools {
                 info.hide();
             }
             self.list = None;
-            self.share = None;
+            self.close_share(ctx);
             self.title = None;
             self.titled = false;
             return;
@@ -389,6 +394,11 @@ impl Module<Client> for RoomTools {
                 let (x, y) = (x as i32, y as i32);
                 if let Some(info) = self.info.as_mut().filter(|info| info.window.visible) {
                     info.hover(info.window.accepts(&ctx.state.ui, x, y), x, y);
+                }
+            }
+            Event::Press { x, y } => {
+                if let Some(share) = &self.share {
+                    share.press(ctx, x as i32, y as i32);
                 }
             }
             Event::Click { x, y } => self.click(ctx, x as i32, y as i32),
@@ -465,7 +475,8 @@ impl Module<Client> for RoomTools {
             painter.window(&mut list.window, &mut state.ui);
         }
         if let Some(share) = self.share.as_mut() {
-            painter.window(&mut share.window, &mut state.ui);
+            let focus = state.focus.as_ref().filter(|focus| focus.is(ctx.module, share::EMBED_DIRECT));
+            share.draw(painter, &mut state.ui, focus);
         }
     }
 }
