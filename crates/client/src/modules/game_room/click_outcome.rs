@@ -97,7 +97,7 @@ fn planned(state: &State, x: f32, y: f32) -> (ClickPlan, Spot) {
         room_hit: object.is_none() || floor.is_some() || wall,
         floor,
         area_selection: state.area_selection.look_through(),
-        playing_game: view.is_some_and(|v| v.playing_game),
+        playing_game: state.is_playing_game(),
     });
     (plan, Spot { floor, wall })
 }

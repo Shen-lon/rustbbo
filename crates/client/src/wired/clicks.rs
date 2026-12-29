@@ -1,4 +1,4 @@
-use proto::messages::{CLICK_DEFAULT, CLICK_FURNI_PASS_THROUGH, CLICK_USER_PASS_THROUGH, WiredClickSettings};
+use proto::messages::{CLICK_DEFAULT, CLICK_FURNI_PASS_THROUGH, CLICK_USER_PASS_THROUGH, CLICK_USER_WALK_BEHIND, WiredClickSettings};
 
 use crate::engine::pick::Target;
 
@@ -41,6 +41,10 @@ impl WiredClicks {
                 Target::Unit(_) => self.settings.user_option != CLICK_USER_PASS_THROUGH,
                 Target::Furni(_) | Target::WallItem(_) => self.settings.furni_option != CLICK_FURNI_PASS_THROUGH,
             }
+    }
+
+    pub fn walks_behind_users(&self) -> bool {
+        !self.ignored && self.settings.user_option == CLICK_USER_WALK_BEHIND
     }
 
     pub fn receive(&mut self, settings: WiredClickSettings, permission: Permission, now_ms: f64) -> Reaction {
@@ -90,7 +94,7 @@ mod tests {
 
     const THROUGH: WiredClickSettings = WiredClickSettings { user_option: CLICK_USER_PASS_THROUGH, furni_option: CLICK_FURNI_PASS_THROUGH };
     const OFF: WiredClickSettings = WiredClickSettings { user_option: CLICK_DEFAULT, furni_option: CLICK_DEFAULT };
-    const WALK_BEHIND: WiredClickSettings = WiredClickSettings { user_option: 1, furni_option: CLICK_DEFAULT };
+    const WALK_BEHIND: WiredClickSettings = WiredClickSettings { user_option: CLICK_USER_WALK_BEHIND, furni_option: CLICK_DEFAULT };
     const UNIT: Target = Target::Unit(1);
 
     fn shown(notice: Notice) -> Reaction {
@@ -107,6 +111,22 @@ mod tests {
         assert!(c.clickable(UNIT) && !c.clickable(Target::Furni(1)) && !c.clickable(Target::WallItem(1)));
         c.receive(WALK_BEHIND, Permission::None, 0.0);
         assert!(c.clickable(UNIT) && c.clickable(Target::Furni(1)));
+    }
+
+    #[test]
+    fn walking_behind_the_users_ends_with_the_option_the_switch_or_the_room() {
+        let mut c = WiredClicks::default();
+        assert!(!c.walks_behind_users());
+        c.receive(WALK_BEHIND, Permission::Write, 0.0);
+        assert!(c.walks_behind_users());
+        c.ignore(true);
+        assert!(!c.walks_behind_users());
+        c.ignore(false);
+        c.receive(THROUGH, Permission::Write, 0.0);
+        assert!(!c.walks_behind_users(), "passing through does not even reach them");
+        c.receive(WALK_BEHIND, Permission::Write, 0.0);
+        c.leave_room();
+        assert!(!c.walks_behind_users());
     }
 
     #[test]

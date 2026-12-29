@@ -179,7 +179,7 @@ impl State {
     }
 
     pub fn is_playing_game(&self) -> bool {
-        self.room.as_ref().is_some_and(|room| room.playing_game)
+        self.room.as_ref().is_some_and(|room| room.playing_game) || self.wired_clicks.walks_behind_users()
     }
 
     pub fn is_on(&self, switch: Switch) -> bool {

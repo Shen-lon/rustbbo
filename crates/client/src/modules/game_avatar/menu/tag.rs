@@ -88,7 +88,7 @@ impl AvatarMenu {
     }
 
     pub(super) fn show_name(&mut self, ctx: &mut Ctx, index: i32) {
-        if self.name_tag.as_ref().is_none_or(|t| t.index != index) {
+        if !ctx.state.is_playing_game() && self.name_tag.as_ref().is_none_or(|t| t.index != index) {
             self.tag_unit(ctx, index, Fading::Fades);
         }
     }

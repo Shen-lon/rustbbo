@@ -301,6 +301,19 @@ mod clicks {
     }
 
     #[test]
+    fn a_wired_that_walks_behind_the_users_is_as_a_game() {
+        use crate::wired::clicks::Permission;
+        use proto::messages::{CLICK_USER_WALK_BEHIND, WiredClickSettings};
+
+        let mut engine = door_behind_a_user();
+        let settings = WiredClickSettings { user_option: CLICK_USER_WALK_BEHIND, ..Default::default() };
+        engine.state.wired_clicks.receive(settings, Permission::None, 0.0);
+        assert_eq!(reached(&engine), [Some(USER), Some(DOOR), Some(USER)]);
+        engine.state.options.click_through_avatars = true;
+        assert_eq!(reached(&engine)[0], Some(USER), "the wired needs the click on the user");
+    }
+
+    #[test]
     fn in_a_game_a_double_click_uses_the_furni_behind_an_avatar() {
         let mut engine = door_behind_a_user();
         engine.state.room.as_mut().unwrap().playing_game = true;

@@ -84,7 +84,7 @@ pointer, what goes with it, the held keys, the zoom or the heights of the room c
 | `acting.rs`, `desk/` | what makes a plugin run, and the answers to its calls |
 | `running/`, `kept/` | one plugin that runs, and what belongs to it |
 | `records/` | what the hotel has said about the things plugins ask for |
-| `window/`, `interface.rs`, `fixtures.rs` | its views, its windows and the places it has in the client |
+| `window/`, `interface.rs`, `fixtures.rs`, `friend_bar.rs` | its views, its windows and the places it has in the client |
 | `scenery/`, `theme.rs`, `changes.rs` | how it changes the room, the windows and the chat while it runs |
 | `manager/`, `orders.rs` | the window where the player finds, installs and removes plugins, and what they order there |
 | `workbench/`, `catalogue/` | what only those who write plugins see |
@@ -106,7 +106,8 @@ It is started and its open windows are drawn first. If that breaks, the old one 
 
 ## What is saved
 
-What the player accepted is in `plugins.json`, beside the folder of the plugins. In a browser the files go through `platform::folder`
+What the player accepted, the keys they changed and whether its icon is in the bottom bar are in `plugins.json`, beside the folder
+of the plugins. In a browser the files go through `platform::folder`
 to the private storage of the page, or to the folder the player picked in the Chrome extension, and what was accepted always stays in
 the browser. The demo hotel reads it and never writes it.
 

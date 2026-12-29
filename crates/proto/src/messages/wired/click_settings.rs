@@ -1,6 +1,7 @@
 use crate::wire::{Reader, WireResult, Writer};
 
 pub const CLICK_DEFAULT: i32 = 0;
+pub const CLICK_USER_WALK_BEHIND: i32 = 1;
 pub const CLICK_USER_PASS_THROUGH: i32 = 2;
 pub const CLICK_FURNI_PASS_THROUGH: i32 = 1;
 
