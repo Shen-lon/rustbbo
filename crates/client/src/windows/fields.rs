@@ -1,4 +1,5 @@
 use render::{DrawList, Quad};
+use ui::edit::{FieldLayout, Selection};
 use ui::layout::Node;
 use ui::paint::TextSpec;
 use ui::skin::Rect;
@@ -12,6 +13,7 @@ use crate::windows::words::Reader;
 
 const EDITED_SELECTION: u32 = 0x0A84FF;
 const READ_SELECTION: u32 = 0x0078D7;
+const INACTIVE_SELECTION: u32 = 0x888888;
 const SELECTION_ALPHA: f32 = 0.35;
 
 fn field_lines<'t>(
@@ -35,10 +37,15 @@ fn field_lines<'t>(
         .collect()
 }
 
-fn record_field(cache: &mut TextCache, style: Style, field: (f32, f32, f32, f32), lines: &[(usize, f32, std::borrow::Cow<str>)]) {
+fn measure_field(
+    cache: &mut TextCache,
+    layout: &mut FieldLayout,
+    style: Style,
+    field: (f32, f32, f32, f32),
+    lines: &[(usize, f32, std::borrow::Cow<str>)],
+) {
     let line_height = cache.line_height(style);
     let mut stops = std::mem::take(&mut cache.field.stops);
-    let mut layout = std::mem::take(&mut cache.field.layout);
     layout.begin(field);
     let mut y = field.1 + GUTTER;
     for (start, x, line) in lines {
@@ -47,22 +54,31 @@ fn record_field(cache: &mut TextCache, style: Style, field: (f32, f32, f32, f32)
         y += line_height;
     }
     cache.field.stops = stops;
+}
+
+fn record_field(cache: &mut TextCache, style: Style, field: (f32, f32, f32, f32), lines: &[(usize, f32, std::borrow::Cow<str>)]) {
+    let mut layout = std::mem::take(&mut cache.field.layout);
+    measure_field(cache, &mut layout, style, field, lines);
     cache.field.layout = layout;
 }
 
-fn draw_selection_and_caret(cache: &mut TextCache, out: &mut DrawList, selection: ui::edit::Selection, color: u32) {
+fn draw_selection(cache: &TextCache, out: &mut DrawList, layout: &FieldLayout, selection: Selection, tint: u32) {
     let white = cache.white;
     let alpha = (SELECTION_ALPHA * 255.0).round() as u8;
+    layout.selection_rects(selection.begin(), selection.end(), |r| {
+        out.push(Quad::sprite(white, r.x, r.y, false).scaled(r.width, r.height.round().max(1.0)).tint(tint, alpha));
+    });
+}
+
+fn draw_selection_and_caret(cache: &TextCache, out: &mut DrawList, selection: Selection, color: u32) {
     let tint = match cache.field.access {
         Access::Edit | Access::Keys => EDITED_SELECTION,
         Access::Read => READ_SELECTION,
     };
-    cache.field.layout.selection_rects(selection.begin(), selection.end(), |r| {
-        out.push(Quad::sprite(white, r.x, r.y, false).scaled(r.width, r.height.round().max(1.0)).tint(tint, alpha));
-    });
+    draw_selection(cache, out, &cache.field.layout, selection, tint);
     if cache.caret_visible && cache.field.layout.shows(selection.caret) {
         let caret = cache.field.layout.caret_rect(selection.caret);
-        out.push(Quad::sprite(white, caret.x, caret.y, false).scaled(1.0, caret.height.round().max(1.0)).tint(color, 255));
+        out.push(Quad::sprite(cache.white, caret.x, caret.y, false).scaled(1.0, caret.height.round().max(1.0)).tint(color, 255));
     }
 }
 
@@ -192,13 +208,23 @@ pub(super) fn draw_field(cache: &mut TextCache, out: &mut DrawList, rect: Rect, 
             (start, x, line)
         })
         .collect();
-    record_field(cache, style, (rect.x as f32, rect.y as f32, rect.w as f32, rect.h as f32), &lines);
-    cache.field.set_rules(spec);
-    cache.field.resolve(text);
-    let selection = cache.field.selection.clamp(text.chars().count());
-    cache.field.layout.scroll_to(selection.caret);
-    let scroll = cache.field.layout.scroll;
-    let first = cache.field.layout.first_visible_line();
+    let field = (rect.x as f32, rect.y as f32, rect.w as f32, rect.h as f32);
+    let mut inactive = FieldLayout::default();
+    let (layout, selection) = if let Some(range) = spec.highlight {
+        measure_field(cache, &mut inactive, style, field, &lines);
+        inactive.scroll = range.scroll;
+        inactive.scroll_v = range.scroll_v;
+        (&mut inactive, range.selection)
+    } else {
+        record_field(cache, style, field, &lines);
+        cache.field.set_rules(spec);
+        cache.field.resolve(text);
+        (&mut cache.field.layout, cache.field.selection)
+    };
+    let selection = selection.clamp(text.chars().count());
+    layout.scroll_to(selection.caret);
+    let scroll = layout.scroll;
+    let first = layout.first_visible_line();
     let mut y = rect.y as f32 + GUTTER;
     for (n, (_, x, line)) in lines.iter().skip(first).enumerate() {
         if n > 0 && !ui::edit::line_fits(y - rect.y as f32 - GUTTER, line_height, rect.h as f32) {
@@ -207,14 +233,50 @@ pub(super) fn draw_field(cache: &mut TextCache, out: &mut DrawList, rect: Rect, 
         draw_line(cache, out, style, spec, (x - scroll, y), line);
         y += line_height;
     }
-    draw_selection_and_caret(cache, out, selection, spec.color);
+    if spec.caret {
+        draw_selection_and_caret(cache, out, selection, spec.color);
+    } else {
+        draw_selection(cache, out, &inactive, selection, INACTIVE_SELECTION);
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use ui::window::Caret;
+    use ui::window::{Caret, Tree};
 
-    use super::{Inked, Node, pieces};
+    use super::*;
+    use crate::windows::lines::draw_text;
+
+    #[test]
+    fn a_blurred_multiline_field_draws_only_its_selected_lines_and_leaves_the_editor_alone() {
+        let mut field = Tree::new(Node { kind: "input".into(), caption: "abc\n\ndef".into(), ..Node::default() });
+        field.write_var(ui::property::ALWAYS_SHOW_SELECTION, "true");
+        field.write_var("multiline", "true");
+        field.set_caret(Caret::Shown);
+        field.remember_selection(Selection::range(8, 1), &FieldLayout::default());
+        field.set_caret(Caret::Hidden);
+        let styles = ui::text::TextStyles::default();
+        let spec = ui::paint::text_spec(&field, &styles);
+        let mut cache = TextCache::default();
+        let mut out = DrawList::default();
+        cache.field.selection = Selection::at(3);
+        cache.field.layout = FieldLayout::single(4);
+        cache.field.press(12.0, 22.0, 0.0, false);
+        let layout = cache.field.layout.clone();
+        let rules = cache.field.rules.clone();
+        let rect = Rect::new(10, 20, 100, 100);
+        draw_text(&mut cache, &mut out, rect, &field.caption, &spec);
+        assert_eq!(out.quads.len(), 2);
+        assert!(out.quads.iter().all(|q| q.color == [136, 136, 136, 89]));
+        assert!(out.quads[0].origin[1] < out.quads[1].origin[1]);
+        assert_eq!(cache.field.selection, Selection::at(3));
+        assert_eq!(cache.field.layout, layout);
+        assert_eq!(cache.field.rules, rules);
+        field.set_caret(Caret::Shown);
+        let spec = ui::paint::text_spec(&field, &styles);
+        draw_field(&mut cache, &mut out, rect, &field.caption, &spec);
+        assert_eq!(cache.field.selection, Selection::at(0));
+    }
 
     #[test]
     fn each_line_takes_its_part_of_the_colours() {

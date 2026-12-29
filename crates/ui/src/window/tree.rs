@@ -3,7 +3,9 @@ use std::hash::Hasher;
 use std::ops::{Deref, DerefMut};
 
 use super::routes::Routes;
-use crate::layout::Node;
+use crate::edit::{FieldLayout, Selection};
+use crate::layout::{Highlight, Node};
+use crate::property::ALWAYS_SHOW_SELECTION;
 use crate::skin::Rect;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -62,6 +64,29 @@ impl Tree {
         Some(changed)
     }
 
+    pub fn remember_selection(&mut self, selection: Selection, layout: &FieldLayout) {
+        fn focused(node: &mut Node) -> Option<&mut Node> {
+            if !node.visible {
+                return None;
+            }
+            if node.has_caret() {
+                return Some(node);
+            }
+            node.children.iter_mut().find_map(focused)
+        }
+
+        let Some(node) = focused(&mut self.node) else { return };
+        let range = (!selection.is_empty() && node.var(ALWAYS_SHOW_SELECTION) == Some("true")).then_some(Highlight {
+            selection,
+            scroll: layout.scroll,
+            scroll_v: layout.scroll_v,
+        });
+        if node.highlight.as_deref() != range.as_ref() {
+            node.highlight = range.map(Box::new);
+            self.print.set(None);
+        }
+    }
+
     pub fn print(&self) -> Print {
         if let Some(print) = self.print.get() {
             return print;
@@ -104,6 +129,37 @@ impl DerefMut for Tree {
 mod tests {
     use super::*;
     use crate::property::Caret;
+
+    #[test]
+    fn selections_belong_to_individual_fields_even_with_the_same_name_and_text() {
+        let mut input = Node { kind: "input".into(), name: "field".into(), caption: "Garden".into(), ..Node::default() };
+        let plain = input.clone();
+        input.write_var(ALWAYS_SHOW_SELECTION, "true");
+        let template = Node { children: vec![input.clone(), input, plain], ..Node::default() };
+        let mut tree = Tree::new(template.clone());
+        let mut layout = FieldLayout::default();
+        layout.scroll = 14.0;
+        layout.scroll_v = 2;
+        for i in 0..3 {
+            tree.children[i].set_caret(Caret::Shown);
+            let before = tree.print();
+            tree.remember_selection(Selection::range(6, i), &layout);
+            assert_eq!(tree.print() != before, i < 2);
+            tree.children[i].set_caret(Caret::Hidden);
+        }
+        let first = tree.children[0].highlight.as_deref().unwrap();
+        assert_eq!((first.selection, first.scroll, first.scroll_v), (Selection::range(6, 0), 14.0, 2));
+        assert_eq!(tree.children[1].highlight.as_ref().unwrap().selection, Selection::range(6, 1));
+        assert!(tree.children[2].highlight.is_none());
+        tree.children[0].set_caret(Caret::Shown);
+        tree.remember_selection(Selection::at(2), &layout);
+        tree.children[0].set_caret(Caret::Hidden);
+        assert!(tree.children[0].highlight.is_none());
+        tree.children[1].write_caption("éñ");
+        tree.children[1].write_caption("Garden");
+        assert_eq!(tree.children[1].highlight.as_ref().unwrap().selection, Selection::range(2, 1));
+        assert!(Tree::new(template).children.iter().all(|node| node.highlight.is_none()));
+    }
 
     #[test]
     fn an_amendment_renews_the_print_only_when_it_changes_the_node() {

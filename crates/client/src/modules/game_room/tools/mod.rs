@@ -476,7 +476,8 @@ impl Module<Client> for RoomTools {
         }
         if let Some(share) = self.share.as_mut() {
             let focus = state.focus.as_ref().filter(|focus| focus.is(ctx.module, share::EMBED_DIRECT));
-            share.draw(painter, &mut state.ui, focus);
+            share.sync(focus);
+            painter.window(&mut share.window, &mut state.ui);
         }
     }
 }

@@ -359,6 +359,37 @@ mod tests {
     }
 
     #[test]
+    fn a_password_highlight_uses_the_masked_caption_after_focus_moves() {
+        use crate::edit::{FieldLayout, Selection};
+        use crate::property::ALWAYS_SHOW_SELECTION;
+        use crate::window::{Caret, Tree};
+
+        let mut field =
+            Tree::new(Node { kind: "password".into(), caption: "café".into(), rect: Rect::new(0, 0, 80, 20), ..Node::default() });
+        field.write_var(DISPLAY_AS_PASSWORD, "true");
+        field.write_var(ALWAYS_SHOW_SELECTION, "true");
+        field.set_caret(Caret::Shown);
+        field.remember_selection(Selection::range(0, 4), &FieldLayout::default());
+        let theme = Theme::default();
+        assert!(text_spec(&field, &theme.text).highlight.is_none());
+        field.set_caret(Caret::Hidden);
+        let mut out = Vec::new();
+        Painter::new(&theme, &NoSkins).paint(&field, (0, 0), &mut out);
+        let (text, spec) = out
+            .iter()
+            .find_map(|command| match command {
+                Command::Text { text, spec, .. } => Some((text, spec)),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(text, "****");
+        assert!(!spec.caret);
+        assert_eq!(spec.highlight.unwrap().selection, Selection::range(0, 4));
+        field.write_var(ALWAYS_SHOW_SELECTION, "false");
+        assert!(text_spec(&field, &theme.text).highlight.is_none());
+    }
+
+    #[test]
     fn texts_and_labels_are_drawn_with_the_blend_of_their_node() {
         let text = |kind: &str, blend: f32| Node {
             kind: kind.into(),

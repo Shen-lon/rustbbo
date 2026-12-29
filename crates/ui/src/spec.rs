@@ -1,4 +1,4 @@
-use crate::layout::Node;
+use crate::layout::{Highlight, Node};
 use crate::param::H_CENTER;
 use crate::property;
 use crate::style::Etching;
@@ -27,6 +27,7 @@ pub struct TextSpec<'a> {
     pub rendering: Rendering,
     pub etching: Option<Etching>,
     pub caret: bool,
+    pub highlight: Option<&'a Highlight>,
     pub wrap: bool,
     pub spaces: Spaces,
     pub multiline: bool,
@@ -84,6 +85,8 @@ pub fn text_spec<'a>(node: &'a Node, styles: &'a TextStyles) -> TextSpec<'a> {
         sharpness: node.var("sharpness").and_then(|v| v.parse().ok()).unwrap_or(base.rendering.sharpness),
         thickness: node.var("thickness").and_then(|v| v.parse().ok()).unwrap_or(base.rendering.thickness),
     };
+    let caret = node.var(property::CARET) == Some("true");
+    let highlight = node.highlight.as_deref().filter(|_| !caret && node.var(property::ALWAYS_SHOW_SELECTION) == Some("true"));
     TextSpec {
         face: node.var("font_face").unwrap_or(&base.face),
         size: node.var("font_size").and_then(|s| s.parse().ok()).unwrap_or(base.size),
@@ -97,9 +100,10 @@ pub fn text_spec<'a>(node: &'a Node, styles: &'a TextStyles) -> TextSpec<'a> {
         tab_title: label && node.has_tag(crate::tag::TAB_BUTTON_TITLE),
         rendering,
         etching,
-        caret: node.var(property::CARET) == Some("true"),
+        caret,
+        highlight,
         wrap: node.var("word_wrap") == Some("true"),
-        spaces: if node.var(property::CARET) == Some("true") { Spaces::Kept } else { Spaces::Hanging },
+        spaces: if caret || highlight.is_some() { Spaces::Kept } else { Spaces::Hanging },
         multiline: node.var("word_wrap") == Some("true") || node.var("multiline") == Some("true"),
         newlines: node.var("multiline") == Some("true"),
         max_chars: node.var("max_chars").and_then(|m| m.parse().ok()).unwrap_or(0),

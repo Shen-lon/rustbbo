@@ -199,9 +199,10 @@ impl Window {
         self.look.ask();
     }
 
-    pub fn rebuilt(old: Option<Self>, root: Node) -> Self {
+    pub fn rebuilt(old: Option<Self>, mut root: Node) -> Self {
         match old {
             Some(mut window) => {
+                root.take_highlights(&mut window.root);
                 window.replace_root(root);
                 window
             }

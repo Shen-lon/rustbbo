@@ -135,7 +135,7 @@ impl<'a> WindowPainter<'a> {
             let look = if is_framed(&window.root) { frame.look } else { Look::default() };
             self.colors = Colors { frame: look.color, header: frame.header };
             self.added_height = window.added_height;
-            self.retained(Slot::Window(window.id()), &window.root, window.root.print(), window.origin);
+            self.paint_window(window);
             (self.colors, self.added_height) = (Colors::default(), 0);
             let now = frame.time;
             if self.holes.reveal(self.out, &mut frame.placeholder, now) {
@@ -243,7 +243,16 @@ impl<'a> WindowPainter<'a> {
         window.light_in(area, frame);
         let (x, y) = frame.mouse;
         frame.claim_rect(area, window.pointer_at(x, y).unwrap_or_default());
-        self.paint_tree(&window.root, window.origin);
+        self.paint_window(window);
+    }
+
+    fn paint_window(&mut self, window: &mut ui::window::Window) {
+        let print = window.root.print();
+        let painted = self.retained(Slot::Window(window.id()), &window.root, print, window.origin);
+        if painted && print.caret {
+            let field = &self.text.field;
+            window.root.remember_selection(field.selection, &field.layout);
+        }
     }
 
     pub fn paint_tree(&mut self, root: &Tree, origin: (i32, i32)) {
@@ -278,11 +287,11 @@ impl<'a> WindowPainter<'a> {
         h.finish()
     }
 
-    fn retained(&mut self, slot: Slot, root: &Node, print: Print, origin: (i32, i32)) {
+    fn retained(&mut self, slot: Slot, root: &Node, print: Print, origin: (i32, i32)) -> bool {
         let slot = slot.id();
         let key = self.key(slot, print, origin);
         if self.out.retained.replay(slot, key, &mut self.out.quads) {
-            return;
+            return false;
         }
         let start = self.out.quads.len();
         let long = (self.added_height > 0).then(|| lengthened(root, self.added_height));
@@ -298,6 +307,7 @@ impl<'a> WindowPainter<'a> {
         } else {
             self.out.retained.forget(slot);
         }
+        true
     }
 
     fn draw(&mut self, root: &Node, origin: (i32, i32)) -> bool {

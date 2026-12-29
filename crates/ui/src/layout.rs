@@ -3,6 +3,7 @@ use std::hash::{Hash, Hasher};
 use ahash::AHashMap;
 
 use crate::dom::{self, Element};
+use crate::edit::Selection;
 use crate::param::{self, H_CENTER, H_MOVE, H_STRETCH, V_CENTER, V_MOVE, V_STRETCH};
 use crate::property;
 use crate::skin::{Rect, State};
@@ -12,6 +13,13 @@ use crate::wording::{Place, Worded};
 pub const INHERIT_STYLE: i32 = -1;
 const LOADING_TAG: &str = "_LOADING";
 pub const TOOL_TIP_CAPTION: &str = "tool_tip_caption";
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Highlight {
+    pub selection: Selection,
+    pub scroll: f32,
+    pub scroll_v: usize,
+}
 
 #[derive(Debug, Clone)]
 pub struct Node {
@@ -37,6 +45,7 @@ pub struct Node {
     pub scrolled: bool,
     pub items: Vec<String>,
     pub selection: Option<usize>,
+    pub highlight: Option<Box<Highlight>>,
     pub width_limits: (i32, i32),
     pub height_limits: (i32, i32),
     pub margins: [i32; 4],
@@ -69,6 +78,7 @@ impl Default for Node {
             scrolled: false,
             items: Vec::new(),
             selection: None,
+            highlight: None,
             width_limits: (0, 0),
             height_limits: (0, 0),
             margins: [0; 4],
@@ -139,9 +149,12 @@ pub fn localize_at(place: Place, text: &str, lookup: impl Fn(&str) -> Option<Str
 pub const TEXT_KINDS: [&str; 7] = ["text", "input", "password", "label", "formatted_text", "html", "link"];
 
 impl Node {
+    pub(crate) fn has_caret(&self) -> bool {
+        TEXT_KINDS.contains(&&*self.kind) && self.var(property::CARET) == Some("true")
+    }
+
     pub fn shows_caret(&self) -> bool {
-        let editable = TEXT_KINDS.contains(&&*self.kind) && self.var(property::CARET) == Some("true");
-        self.visible && (editable || self.children.iter().any(Node::shows_caret))
+        self.visible && (self.has_caret() || self.children.iter().any(Node::shows_caret))
     }
 
     pub fn fingerprint(&self, h: &mut impl Hasher) {
@@ -168,6 +181,7 @@ impl Node {
             scrolled,
             items,
             selection,
+            highlight,
             width_limits,
             height_limits,
             margins,
@@ -182,6 +196,9 @@ impl Node {
         });
         (vars.len(), entries, tags, dynamic, blend.to_bits(), background, clipping, state).hash(h);
         (scroll, extent, scrolled, items, selection, width_limits, height_limits, margins).hash(h);
+        if let Some(range) = highlight {
+            (range.selection, range.scroll.to_bits(), range.scroll_v).hash(h);
+        }
         children.len().hash(h);
         for child in children {
             child.fingerprint(h);
@@ -264,6 +281,7 @@ impl Node {
             scrolled: false,
             items,
             selection: None,
+            highlight: None,
             width_limits: (num("width_min") as i32, num("width_max") as i32),
             height_limits: (num("height_min") as i32, num("height_max") as i32),
             margins,
@@ -359,7 +377,7 @@ impl Node {
                 inherited(child, text);
             }
         }
-        self.caption = text.to_string();
+        self.write_caption(text);
         inherited(self, text);
     }
 

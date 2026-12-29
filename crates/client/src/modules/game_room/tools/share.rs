@@ -1,12 +1,9 @@
 use assets::gamedata::{Gamedata, Variables};
-use render::Quad;
 use ui::layout::Node;
-use ui::skin::Rect;
-use ui::window::{Caret, Frame, Window};
+use ui::window::{Caret, Window};
 
 use crate::content::localization::fill;
 use crate::host::{Ctx, Focus};
-use crate::windows::WindowPainter;
 use crate::windows::path::has;
 
 const EMBED_SRC: &str = "navigator.embed.src";
@@ -50,7 +47,6 @@ pub fn thumbnail_url(variables: &Variables, room: &EnteredRoom) -> String {
 
 pub struct ShareWindow {
     pub window: Window,
-    selection: Option<Rect>,
 }
 
 impl ShareWindow {
@@ -64,7 +60,7 @@ impl ShareWindow {
         }
         window.arrange();
         window.center(screen);
-        Self { window, selection: None }
+        Self { window }
     }
 
     pub fn press(&self, ctx: &mut Ctx, x: i32, y: i32) {
@@ -77,38 +73,11 @@ impl ShareWindow {
         }
     }
 
-    fn sync(&mut self, focus: Option<&Focus>) {
-        if let Some(input) = self.window.node_mut(EMBED_DIRECT) {
-            if let Some(focus) = focus {
-                input.write_caption(&focus.text);
-            }
-            input.set_caret(Caret::when(focus.is_some()));
-        }
-    }
-
-    pub fn draw(&mut self, mut painter: WindowPainter, frame: &mut Frame, focus: Option<&Focus>) {
-        self.sync(focus);
-        let (x, y) = self.window.origin;
-        if focus.is_none() {
-            let highlight = self.selection.map(|r| {
-                Quad::sprite(painter.text.white, (x + r.x) as f32, (y + r.y) as f32, false)
-                    .scaled(r.w as f32, r.h as f32)
-                    .tint(0x888888, 90)
-            });
-            painter.with_content(highlight.as_slice()).window(&mut self.window, frame);
-            return;
-        }
-        painter.window(&mut self.window, frame);
-        self.selection = None;
-        let field = &painter.text.field;
-        if !field.selection.is_empty()
-            && let Some(bounds) = self.window.rect_of(EMBED_DIRECT)
-        {
-            field.layout.selection_rects(field.selection.begin(), field.selection.end(), |r| {
-                let area =
-                    Rect::new((r.x + field.layout.scroll) as i32, r.y as i32, r.width as i32, r.height.round() as i32).intersect(bounds);
-                self.selection = Some(Rect::new(area.x - x, area.y - y, area.w, area.h));
-            });
+    pub fn sync(&mut self, focus: Option<&Focus>) {
+        if let Some(focus) = focus {
+            self.window.write(&[EMBED_DIRECT], &focus.text, Caret::Shown);
+        } else {
+            self.window.amend(&[EMBED_DIRECT], |input| input.set_caret(Caret::Hidden));
         }
     }
 }

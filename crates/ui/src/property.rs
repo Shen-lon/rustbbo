@@ -2,6 +2,7 @@ use crate::layout::Node;
 
 pub const ASSET_URI: &str = "asset_uri";
 pub const CARET: &str = "caret";
+pub const ALWAYS_SHOW_SELECTION: &str = "always_show_selection";
 pub const TEXT_COLOR: &str = "text_color";
 pub const DISPLAY_AS_PASSWORD: &str = "display_as_password";
 
@@ -42,6 +43,9 @@ impl Node {
     }
 
     pub fn set_caret(&mut self, caret: Caret) {
+        if caret == Caret::Hidden {
+            self.clamp_highlight();
+        }
         self.write_var(CARET, caret.value());
     }
 
