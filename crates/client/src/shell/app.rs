@@ -189,6 +189,9 @@ impl App {
         self.attempts = attempts;
         match opened {
             Ok(gpu) => {
+                #[cfg(windows)]
+                host::set_window_icons(&gpu.window, gpu.window.scale_factor());
+                #[cfg(not(windows))]
                 gpu.window.set_window_icon(host::app_icon());
                 self.install(gpu);
             }
@@ -686,6 +689,10 @@ impl App {
             }
             WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
                 self.engine.state.screen.native_zoom = native_zoom(scale_factor);
+                #[cfg(windows)]
+                if let Some(gpu) = &self.gpu {
+                    host::set_window_icons(&gpu.window, scale_factor);
+                }
             }
             WindowEvent::CursorMoved { position, .. } => {
                 let scale = self.gpu.as_ref().map_or(1.0, |gpu| gpu.window.scale_factor());

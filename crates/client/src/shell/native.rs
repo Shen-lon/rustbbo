@@ -21,18 +21,32 @@ const APP_ICON: &[u8] = include_bytes!("../../branding/icon.png");
 #[cfg(all(unix, not(target_os = "macos")))]
 const APP_ID: &str = "rustbbo";
 #[cfg(windows)]
-const APP_ICON_RESOURCE: u16 = 1;
+const WINDOW_ICON_RESOURCE: u16 = 2;
 
 pub fn app_icon() -> Option<Icon> {
-    #[cfg(windows)]
-    {
-        use winit::platform::windows::IconExtWindows;
-        if let Ok(icon) = Icon::from_resource(APP_ICON_RESOURCE, None) {
-            return Some(icon);
-        }
-    }
     let image = assets::image::decode_png(APP_ICON).ok()?;
     Icon::from_rgba(image.pixels, image.width, image.height).ok()
+}
+
+#[cfg(windows)]
+fn icon_sizes(scale_factor: f64) -> [PhysicalSize<u32>; 2] {
+    use winit::dpi::LogicalSize;
+    // Windows uses 16 logical pixels in the title bar and 24 on the taskbar.
+    [16, 24].map(|side| LogicalSize::new(side, side).to_physical(scale_factor))
+}
+
+#[cfg(windows)]
+fn window_icons(scale_factor: f64) -> [Option<Icon>; 2] {
+    use winit::platform::windows::IconExtWindows;
+    icon_sizes(scale_factor).map(|size| Icon::from_resource(WINDOW_ICON_RESOURCE, Some(size)).ok().or_else(app_icon))
+}
+
+#[cfg(windows)]
+pub fn set_window_icons(window: &Window, scale_factor: f64) {
+    use winit::platform::windows::WindowExtWindows;
+    let [title, taskbar] = window_icons(scale_factor);
+    window.set_window_icon(title);
+    window.set_taskbar_icon(taskbar);
 }
 
 fn first_size(monitor: Option<((u32, u32), f64)>) -> (u32, u32) {
@@ -44,12 +58,14 @@ fn first_size(monitor: Option<((u32, u32), f64)>) -> (u32, u32) {
 pub fn window_attributes(event_loop: &ActiveEventLoop) -> WindowAttributes {
     let monitor = event_loop.primary_monitor().map(|monitor| (monitor.size().into(), monitor.scale_factor()));
     let (width, height) = first_size(monitor);
-    let attributes =
-        Window::default_attributes().with_title(PRODUCT).with_window_icon(app_icon()).with_inner_size(PhysicalSize::new(width, height));
+    let attributes = Window::default_attributes().with_title(PRODUCT).with_inner_size(PhysicalSize::new(width, height));
+    #[cfg(not(windows))]
+    let attributes = attributes.with_window_icon(app_icon());
     #[cfg(windows)]
     let attributes = {
         use winit::platform::windows::WindowAttributesExtWindows;
-        attributes.with_taskbar_icon(app_icon())
+        let [title, taskbar] = window_icons(monitor.map_or(1.0, |(_, scale)| scale));
+        attributes.with_window_icon(title).with_taskbar_icon(taskbar)
     };
     #[cfg(all(unix, not(target_os = "macos")))]
     let attributes = {
@@ -129,6 +145,14 @@ pub fn run(engine: Engine, settings: Settings) {
 #[cfg(test)]
 mod tests {
     use super::first_size;
+
+    #[cfg(windows)]
+    #[test]
+    fn title_bar_and_taskbar_icons_follow_the_display_scale() {
+        for (scale, title, taskbar) in [(1.0, 16, 24), (1.25, 20, 30), (1.5, 24, 36), (2.0, 32, 48)] {
+            assert_eq!(super::icon_sizes(scale), [title, taskbar].map(|side| super::PhysicalSize::new(side, side)));
+        }
+    }
 
     #[test]
     fn the_first_window_grows_with_the_scale_of_the_system_and_fits_in_the_monitor() {
