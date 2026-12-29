@@ -18,7 +18,7 @@ mod views;
 mod wired;
 mod wired_buttons;
 
-use ahash::AHashMap;
+use ahash::{AHashMap, AHashSet};
 use framework::{Manifest, Module, ModuleDef};
 use proto::messages::{BotSkill, BotSkillListUpdate, UnitKind, parse_guest_room_result, parse_units};
 use proto::wire::Reader;
@@ -73,6 +73,7 @@ pub struct AvatarMenu {
     name_tag: Option<name::NameTag>,
     friend_names: friends::FriendNames,
     hovered: Option<i32>,
+    hover_targets: AHashSet<Target>,
     pet: Option<pet_menu::PetMenu>,
     pet_armed: bool,
     wired: Option<wired::WiredAvatarMenu>,
@@ -323,6 +324,7 @@ impl Module<Client> for AvatarMenu {
                 self.hide_wired();
                 self.name_tag = None;
                 self.hovered = None;
+                self.hover_targets.clear();
                 if !matches!(event, Event::Selected(_)) {
                     self.friend_names.clear();
                 }

@@ -1,3 +1,4 @@
+use ahash::AHashSet;
 use proto::messages::UnitKind;
 use ui::animation::Fading;
 
@@ -44,15 +45,36 @@ pub(super) fn paint(tag: &mut name::NameTag, state: &mut State, frame: &mut Fram
 }
 
 impl AvatarMenu {
-    pub(super) fn hover_unit(&mut self, ctx: &mut Ctx, x: f32, y: f32) {
-        let picked = match ctx.state.over_ui(x, y) {
-            true => None,
-            false if ctx.state.is_decorating() => None,
-            false => match crate::modules::game_room::picked_at(ctx.state, x, y) {
-                Some(target @ Target::Unit(index)) if !ctx.state.passes_clicks(target) => Some(index),
-                _ => None,
-            },
+    fn hovered_unit(&mut self, state: &State, x: f32, y: f32) -> Option<i32> {
+        let Some(masks) = state.assets.masks.as_ref().filter(|_| !state.over_ui(x, y) && !state.is_decorating()) else {
+            self.hover_targets.clear();
+            return None;
         };
+        let (px, py) = state.screen.unzoom(x, y);
+        let mut current = AHashSet::new();
+        let mut picked = self.hovered;
+        for hit in state.hits.from_nearest(|h| masks.test(h, px, py) && state.clickable(h.target)) {
+            if !current.insert(hit.target) || self.hover_targets.contains(&hit.target) {
+                continue;
+            }
+            picked = match hit.target {
+                Target::Unit(index) => Some(index),
+                Target::Furni(id) | Target::WallItem(id) => picked.filter(|&index| index == id),
+            };
+        }
+        for &target in self.hover_targets.difference(&current) {
+            let (Target::Unit(id) | Target::Furni(id) | Target::WallItem(id)) = target;
+            if picked == Some(id) {
+                picked = None;
+                break;
+            }
+        }
+        self.hover_targets = current;
+        picked
+    }
+
+    pub(super) fn hover_unit(&mut self, ctx: &mut Ctx, x: f32, y: f32) {
+        let picked = self.hovered_unit(ctx.state, x, y);
         if picked == self.hovered {
             return;
         }
