@@ -22,6 +22,10 @@ const APP_ICON: &[u8] = include_bytes!("../../branding/icon.png");
 const APP_ID: &str = "rustbbo";
 #[cfg(windows)]
 const WINDOW_ICON_RESOURCE: u16 = 2;
+#[cfg(windows)]
+const TITLE_BAR_ICON: u32 = 16;
+#[cfg(windows)]
+const TASKBAR_ICON: u32 = 24;
 
 pub fn app_icon() -> Option<Icon> {
     let image = assets::image::decode_png(APP_ICON).ok()?;
@@ -31,8 +35,7 @@ pub fn app_icon() -> Option<Icon> {
 #[cfg(windows)]
 fn icon_sizes(scale_factor: f64) -> [PhysicalSize<u32>; 2] {
     use winit::dpi::LogicalSize;
-    // Windows uses 16 logical pixels in the title bar and 24 on the taskbar.
-    [16, 24].map(|side| LogicalSize::new(side, side).to_physical(scale_factor))
+    [TITLE_BAR_ICON, TASKBAR_ICON].map(|side| LogicalSize::new(side, side).to_physical(scale_factor))
 }
 
 #[cfg(windows)]
