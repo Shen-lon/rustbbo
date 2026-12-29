@@ -195,7 +195,8 @@ impl Hub {
         let state = &mut *ctx.state;
         for tab in Tab::ALL {
             if let Some(title) = tab.title() {
-                panel.caption(tab.button(), text(state, title));
+                let caption = state.boot.as_ref()?.gamedata.texts.get_untrimmed(title).unwrap_or_default();
+                panel.caption(tab.button(), caption);
             }
             if let Some(switch) = tab.switch() {
                 panel.show(tab.button(), flag(state, switch));

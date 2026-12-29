@@ -118,14 +118,8 @@ impl View {
         let width = selector.rect.w / enabled;
         for tab in TabId::ALL {
             let Some(button) = selector.find_mut(&tab.button()) else { continue };
-            if tab.enabled() {
-                let h = button.rect.h;
-                button.resize(width, h);
-            } else {
-                button.visible = false;
-                let h = button.rect.h;
-                button.resize(0, h);
-            }
+            button.visible = tab.enabled();
+            button.set_fixed_width(if button.visible { width } else { 0 });
         }
         self.window.arrange();
     }

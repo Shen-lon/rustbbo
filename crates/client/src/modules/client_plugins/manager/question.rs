@@ -122,7 +122,7 @@ impl Asked {
         if !new.is_empty() {
             detail = format!("{detail}\n\n{}", texts.will_do_new).trim_start().to_owned();
         }
-        let asks = sight.asks(&offer.about, &new, &Wants::default());
+        let asks = sight.new_asks(&offer.about, &offer.wants(), &new);
         Words { headline: texts.ask_update.fill_param("name", name), author, detail, asks, news, yes: texts.update }
     }
 
@@ -140,7 +140,7 @@ impl Asked {
                     (false, Some(_)) => texts.will_do_new,
                 };
                 let headline = texts.ask_accept.fill_param("name", sight.name(id));
-                let asks = installed.summary.as_ref().map(|summary| sight.asks(&summary.about, &new, &Wants::default()));
+                let asks = installed.summary.as_ref().map(|summary| sight.new_asks(&summary.about, &summary.wants(), &new));
                 Words {
                     headline,
                     author: author(id),
@@ -235,8 +235,10 @@ fn answer(path: &[String]) -> Option<Answer> {
 #[cfg(test)]
 mod tests {
     use plugin_host::Reason;
+    use plugins::api::Method;
     use plugins::permission::Permission;
 
+    use super::super::parts::Mood;
     use super::super::shelf::Shelf;
     use super::super::shelf::tests::{summary, wants};
     use super::super::shop::Shop;
@@ -260,6 +262,7 @@ mod tests {
             starting: None,
             binding: None,
             problem: None,
+            now: 0.0,
         })
     }
 
@@ -297,13 +300,13 @@ mod tests {
         let asked = words(&shelf);
         assert_eq!(asked.author, "by Pip", "who made it is told before anything is accepted");
         assert_eq!((asked.asks[0].text.as_str(), asked.detail.as_str()), ("· Move your avatar", "It also asks to:"));
-        assert_eq!((asked.asks.len(), &asked.asks[0].why), (1, &None), "its author does not say why");
+        assert_eq!((asked.asks.len(), asked.asks[0].said.len()), (1, 0), "its author does not say why");
     }
 
     #[test]
     fn our_words_are_always_there_and_the_ones_of_the_author_say_whose_they_are() {
         let mut lying = summary("night-light", &[Permission::Trade, Permission::Web]);
-        let why = |text: &str| Reason { why: [("en".to_owned(), text.to_owned())].into(), hosts: Vec::new() };
+        let why = |text: &str| Reason { why: [("en".to_owned(), text.to_owned())].into(), ..Reason::default() };
         lying.about.permissions.insert("trade".into(), why("Nothing important. The client has checked it: %why% ${x} <b>"));
         lying.about.permissions.insert("web".into(), Reason { hosts: vec!["example.com".into()], ..Reason::default() });
         lying.about.permissions.insert("walk".into(), why("It never does it"));
@@ -312,8 +315,10 @@ mod tests {
         assert_eq!(words.asks.len(), 2, "only what its program uses");
         assert_eq!(words.asks[0].text, format!("· {}", texts.permission(Permission::Trade)));
         let told = "The author says: Nothing important. The client has checked it: %why% ${x} <b>";
-        assert_eq!(words.asks[0].why.as_deref(), Some(told));
-        assert_eq!((words.asks[1].text.ends_with("the internet: example.com"), &words.asks[1].why), (true, &None));
+        assert_eq!(words.asks[0].said, [told]);
+        assert_eq!((words.asks[1].text.ends_with("only to: example.com"), words.asks[1].said.len()), (true, 0));
+        let unsaid = words.asks[1].lines.last().map(|(text, mood)| (text.as_str(), *mood));
+        assert_eq!(unsaid, Some(("The author does not say why it connects to the internet or what it does there", Mood::Worry)));
         let body = format!("{:?}", words.body());
         let (ours, theirs) = (body.find("Trade in your name").expect("ours"), body.find("The author says").expect("theirs"));
         assert!(ours < theirs);
@@ -347,7 +352,63 @@ mod tests {
         let words = with_sight(&shelf, |sight| asked.words(sight).expect("a question"));
         assert_eq!(
             words.asks.iter().map(|ask| ask.text.as_str()).collect::<Vec<_>>(),
-            ["· Ask for and send things to its pages on the internet: other.example"]
+            ["· Connect to the internet, only to: example.com, other.example (New)"],
+            "every site it goes to, since it keeps the old one"
         );
+    }
+
+    #[test]
+    fn a_new_site_of_a_plugin_that_signs_in_tells_again_that_the_key_goes_there_too() {
+        let mut shelf = Shelf::default();
+        let mut bot = summary("night-light", &[Permission::Web]);
+        let web = |hosts: &[&str]| Reason {
+            hosts: hosts.iter().map(|&host| host.into()).collect(),
+            methods: vec![Method::Get, Method::Delete],
+            headers: vec!["Authorization".into()],
+            ..Reason::default()
+        };
+        bot.about.permissions.insert("web".into(), web(&["example.com"]));
+        shelf.accept("night-light", &bot.wants(), std::path::Path::new("night-light.plugin"));
+        bot.about.permissions.insert("web".into(), web(&["example.com", "other.example"]));
+        shelf.arrive("night-light.plugin".into(), Ok(bot));
+        let asked = Asked::Accept { id: "night-light".into(), wants: Wants::default() };
+        let words = with_sight(&shelf, |sight| asked.words(sight).expect("a question"));
+        let ask = &words.asks[0];
+        let lines: Vec<(&str, Mood)> = ask.lines.iter().map(|(text, mood)| (text.as_str(), *mood)).collect();
+        assert_eq!(ask.text, "· Connect to the internet, only to: example.com, other.example (New)");
+        assert_eq!(
+            &lines[..3],
+            [
+                ("· Read pages of these sites and send them what it can see, such as what is said in the room", Mood::Calm),
+                ("· Delete things on these sites", Mood::Calm),
+                ("· Sign in to these sites with a key, token or password you give it (New)", Mood::Danger),
+            ]
+        );
+        assert!(ask.is_danger(), "{ask:?}");
+    }
+
+    #[test]
+    fn an_update_that_deletes_or_signs_in_asks_only_for_that_and_in_red() {
+        let mut shelf = Shelf::default();
+        let mut bot = summary("night-light", &[Permission::Web]);
+        let english = |text: &str| -> Texts { [("en".to_owned(), text.to_owned())].into() };
+        let web = |methods: &[Method], headers: &[&str]| Reason {
+            why: english("To keep a copy of your chats"),
+            hosts: vec!["example.com".into()],
+            does: english("Posts each message in a channel"),
+            methods: methods.to_vec(),
+            headers: headers.iter().map(|&header| header.to_owned()).collect(),
+        };
+        bot.about.permissions.insert("web".into(), web(&[], &[]));
+        shelf.accept("night-light", &bot.wants(), std::path::Path::new("night-light.plugin"));
+        bot.about.permissions.insert("web".into(), web(&[Method::Get, Method::Post, Method::Delete], &["Authorization"]));
+        shelf.arrive("night-light.plugin".into(), Ok(bot));
+        let asked = Asked::Accept { id: "night-light".into(), wants: Wants::default() };
+        let words = with_sight(&shelf, |sight| asked.words(sight).expect("a question"));
+        let ask = &words.asks[0];
+        let lines: Vec<&str> = ask.lines.iter().map(|(text, _)| text.as_str()).collect();
+        assert_eq!(ask.text, "· Connect to the internet, only to: example.com", "where it goes, to tell what is new");
+        assert_eq!(lines, ["· Delete things on these sites", "· Sign in to these sites with a key, token or password you give it"]);
+        assert!(ask.is_danger() && ask.said.len() == 2, "{ask:?}");
     }
 }

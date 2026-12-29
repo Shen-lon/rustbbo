@@ -242,16 +242,10 @@ impl Navigator {
     }
 
     fn refresh_tabs(&mut self, ctx: &mut Ctx) {
-        let codes = self.contexts.clone();
-        let captions: Vec<String> = codes.iter().map(|c| text(ctx, &format!("navigator.toplevelview.{c}"), c)).collect();
-        let (Some(view), Some(boot)) = (self.view.as_mut(), ctx.state.boot.clone()) else { return };
-        let text = &mut ctx.state.text;
-        let widths = view.tab_widths(&captions, |n| crate::windows::text_width(&boot.content.ui, text, n));
-        view.set_tabs(
-            codes,
-            |c| captions[self.contexts.iter().position(|x| x == c).unwrap_or(0)].clone(),
-            |t| captions.iter().position(|c| c == t).map_or(0, |i| widths[i]),
-        );
+        let (Some(view), Some(boot)) = (self.view.as_mut(), ctx.state.boot.as_ref()) else { return };
+        view.set_tabs(self.contexts.clone(), |code| {
+            boot.gamedata.texts.get_untrimmed(&format!("navigator.toplevelview.{code}")).unwrap_or_else(|| code.to_string())
+        });
     }
 
     fn render(&mut self, ctx: &mut Ctx) {

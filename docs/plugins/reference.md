@@ -4,8 +4,8 @@ Everything the API has. These pages are written from the code, so they are never
 
 | Page | What it has |
 |---|---|
-| [Calls](reference/calls.md) | 322 calls in 40 areas: what you can ask of the client |
-| [Events](reference/events.md) | 125 events: what you can listen to, change and stop |
+| [Calls](reference/calls.md) | 323 calls in 40 areas: what you can ask of the client |
+| [Events](reference/events.md) | 126 events: what you can listen to, change and stop |
 | [Places and attributes](reference/places.md) | where a method appears and what goes over a struct or a field |
 | [Windows and drawings](reference/interface.md) | the controls of a window and what is drawn over the room |
 | [Things](reference/things.md) | users, furni, rooms, looks…: their fields and what can be done with them |
@@ -53,7 +53,7 @@ Everything the API has. These pages are written from the code, so they are never
 | [Theme](reference/calls.md#theme) | The colours of the client. Everything goes back to how it was when the plugin stops. |
 | [Trade](reference/calls.md#trade) | The trade with another user. `user.trade()` asks somebody for one. |
 | [Users](reference/calls.md#users) | The users of the room and their profiles. |
-| [Web](reference/calls.md#web) | Pages of the internet. Only those of the hosts written in the permission `web` of its `Cargo.toml`, with `https`. |
+| [Web](reference/calls.md#web) | Pages of the internet. Only those of the hosts written in the permission `web` of its `Cargo.toml`, with `https`, and only with the methods and headers it lists there. |
 | [Windows](reference/calls.md#windows) | The windows and the questions. |
 | [Wired](reference/calls.md#wired) | The wired of the room. |
 | [Client](reference/calls.md#client) | The settings of the client. The player keeps theirs, and changing one in its window wins over the plugin. |

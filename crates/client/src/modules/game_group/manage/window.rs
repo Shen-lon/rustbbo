@@ -97,6 +97,7 @@ impl Manage {
         self.refresh(ctx, editor);
         self.setup_inputs(ctx, editor);
         if let Some(w) = self.window.as_mut() {
+            crate::windows::autosize(w, &boot.content.ui, &mut ctx.state.text);
             w.visible = true;
             ctx.state.ui.activate(w.id());
         }

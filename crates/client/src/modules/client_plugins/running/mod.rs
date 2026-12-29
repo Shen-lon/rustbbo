@@ -29,7 +29,7 @@ use super::changes::ChatChanges;
 use super::cover::Cover;
 use super::desk::{Desk, Wish};
 use super::disk::Disk;
-use super::kept::{Allowance, Automation, Crowd, Errands, Kept, Loans, Storage};
+use super::kept::{Activity, Allowance, Automation, Crowd, Errands, Kept, Loans, Storage};
 use super::manager::Bound;
 use super::reach::{Commands, Reach};
 use super::records::Records;
@@ -131,7 +131,7 @@ impl Running {
             has_drawn_the_floor: false,
             rhythm: None,
             automation: Automation::of(machine.additions()),
-            reach: Reach { permissions: machine.permissions().to_vec(), hosts: package.about.hosts().to_vec() },
+            reach: Reach { permissions: machine.permissions().to_vec(), network: package.about.network() },
             commands: shared.commands,
         };
         Ok(Self {
@@ -214,6 +214,10 @@ impl Running {
         self.load
     }
 
+    pub fn activity(&self) -> &Activity {
+        self.kept.errands.activity()
+    }
+
     pub fn needs(&self, permission: Permission) -> bool {
         self.is_well() && self.machine.permissions().contains(&permission)
     }
@@ -236,6 +240,11 @@ impl Running {
         for page in self.kept.errands.pages() {
             if self.hears(EventKind::WebPage) {
                 wishes.extend(self.hear(ctx, &page.into()).1);
+            }
+        }
+        for reply in self.kept.errands.replies() {
+            if self.hears(EventKind::WebReply) {
+                wishes.extend(self.hear(ctx, &reply.into()).1);
             }
         }
         wishes

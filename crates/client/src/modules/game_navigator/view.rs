@@ -14,7 +14,6 @@ const RIGHT_PANE_COLLAPSED_X: i32 = 7;
 const LEFT_PANE_MARGIN: i32 = 6;
 const LEFT_PANE_HIDE_MARGIN: i32 = 7;
 const TAB_START: i32 = 115;
-const TAB_PADDING: i32 = 20;
 const LIST_INSET: i32 = 13;
 const PLACEHOLDER_COLOR: &str = "0x9f9f9f";
 const TEXT_COLOR: &str = "0x000000";
@@ -202,30 +201,14 @@ impl NavigatorView {
         self.hovered_link = hovered;
     }
 
-    pub fn tab_widths(&self, captions: &[String], mut measure: impl FnMut(&Node) -> i32) -> Vec<i32> {
-        let mut title = self.templates.tab.find("title").cloned().unwrap_or_default();
-        captions
-            .iter()
-            .map(|c| {
-                title.caption.clone_from(c);
-                measure(&title)
-            })
-            .collect()
-    }
-
-    pub fn set_tabs(&mut self, codes: Vec<String>, caption: impl Fn(&str) -> String, width: impl Fn(&str) -> i32) {
+    pub fn set_tabs(&mut self, codes: Vec<String>, caption: impl Fn(&str) -> String) {
         let tabs: Vec<Node> = codes
             .iter()
             .enumerate()
             .map(|(i, code)| {
                 let mut tab = self.templates.tab.clone();
                 tab.name = format!("tab_{i}").into();
-                let text = caption(code);
-                let height = tab.rect.h;
-                tab.resize(width(&text) + TAB_PADDING, height);
-                if let Some(title) = tab.find_mut("title") {
-                    title.caption = text;
-                }
+                tab.set_caption(&caption(code));
                 tab
             })
             .collect();

@@ -122,7 +122,7 @@ impl Chat {
             return;
         }
         let style = chat_style(ctx);
-        let request = match out.text.starts_with(COMMAND_PREFIX) {
+        let request = match out.text.starts_with(COMMAND_PREFIX) || out.text.trim().is_empty() {
             true => Request::Skip,
             false => ctx.state.translation.outgoing(&out.text),
         };

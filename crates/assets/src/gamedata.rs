@@ -11,6 +11,7 @@ use crate::replacements::{Replacements, Values};
 #[derive(Debug, Clone, Default)]
 pub struct Variables {
     map: AHashMap<Box<str>, Box<str>>,
+    padded: AHashMap<Box<str>, Box<str>>,
     replaced: Replacements,
 }
 
@@ -28,7 +29,7 @@ impl Variables {
                 continue;
             }
             if let Some((k, val)) = line.split_once('=') {
-                self.map.insert(k.trim().into(), val.trim_end_matches('\r').into());
+                self.set(k.trim(), val.trim_end_matches('\r'));
             }
         }
         self.map.shrink_to_fit();
@@ -36,29 +37,34 @@ impl Variables {
 
     pub fn localization(text: &str) -> Self {
         let mut v = Self::default();
+        v.merge_localization(text);
+        v
+    }
+
+    pub fn merge_localization(&mut self, text: &str) {
         for line in text.lines() {
             let line = line.trim_start_matches('\u{feff}');
             if line.starts_with('#') {
                 continue;
             }
             if let Some((k, val)) = line.split_once('=') {
-                let (key, value) = (k.trim(), val.trim().replace("\\n", "\n"));
+                let (key, value) = (k.trim(), val.trim());
                 if !key.is_empty() && !value.is_empty() {
-                    v.map.insert(key.into(), value.into());
+                    self.map.insert(key.into(), value.replace("\\n", "\n").into());
+                    if val.len() != value.len() {
+                        self.padded.insert(key.into(), val.replace("\\n", "\n").into());
+                    } else {
+                        self.padded.remove(key);
+                    }
                 }
             }
         }
-        v.map.shrink_to_fit();
-        v
-    }
-
-    pub fn merge_localization(&mut self, text: &str) {
-        self.map.extend(Self::localization(text).map);
         self.map.shrink_to_fit();
     }
 
     pub fn fill_missing(&mut self, text: &str) {
         let mut defaults = Self::localization(text);
+        self.padded.extend(defaults.padded.into_iter().filter(|(k, _)| !self.map.contains_key(k)));
         for (k, v) in defaults.map.drain() {
             self.map.entry(k).or_insert(v);
         }
@@ -81,6 +87,14 @@ impl Variables {
         self.raw(key).map(|v| self.interpolate(&v, 0))
     }
 
+    pub fn get_untrimmed(&self, key: &str) -> Option<String> {
+        let Some(value) = self.padded.get(key) else { return self.get(key) };
+        Some(match self.replaced.find(key) {
+            Some(replacement) => self.interpolate(&replacement, 0),
+            None => self.interpolate(value, 0),
+        })
+    }
+
     pub fn with_prefix<'a>(&'a self, prefix: &'a str) -> impl Iterator<Item = (&'a str, &'a str)> {
         self.map.iter().filter_map(move |(key, value)| Some((key.strip_prefix(prefix)?, &**value)))
     }
@@ -94,6 +108,7 @@ impl Variables {
     }
 
     pub fn set(&mut self, key: &str, value: &str) {
+        self.padded.remove(key);
         self.map.insert(key.into(), value.into());
     }
 
@@ -483,6 +498,21 @@ mod tests {
         assert_eq!(texts.raw("a").as_deref(), Some("one\ntwo"));
         assert_eq!(texts.raw("b").as_deref(), None);
         assert_eq!(texts.raw("#c").as_deref(), None);
+    }
+
+    #[test]
+    fn untrimmed_captions_follow_the_active_translation() {
+        let mut texts = Variables::localization("tab=Shop ");
+        assert_eq!(texts.get("tab").as_deref(), Some("Shop"));
+        assert_eq!(texts.get_untrimmed("tab").as_deref(), Some("Shop "));
+        texts.fill_missing("tab=Other \nextra= More ");
+        assert_eq!(texts.get_untrimmed("tab").as_deref(), Some("Shop "));
+        assert_eq!(texts.get_untrimmed("extra").as_deref(), Some(" More "));
+        texts.merge_localization("tab=Boutique\nextra= Neu ");
+        assert_eq!(texts.get_untrimmed("tab").as_deref(), Some("Boutique"));
+        assert_eq!(texts.get_untrimmed("extra").as_deref(), Some(" Neu "));
+        texts.set("extra", "New");
+        assert_eq!(texts.get_untrimmed("extra").as_deref(), Some("New"));
     }
 
     #[test]

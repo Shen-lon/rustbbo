@@ -375,6 +375,11 @@ impl Node {
         }
     }
 
+    pub fn set_fixed_width(&mut self, width: i32) {
+        self.width_limits = (width, width);
+        self.resize(width, self.rect.h);
+    }
+
     pub fn resize_aligned(&mut self, width: i32, height: i32) {
         let old = (self.rect.w, self.rect.h);
         self.resize(width, height);

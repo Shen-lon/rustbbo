@@ -258,6 +258,56 @@ fn centred_buttons_keep_their_centre_when_fitted_to_the_caption() {
 }
 
 #[test]
+fn tabs_fit_the_centred_title_only_when_its_width_changes() {
+    let title = Node {
+        kind: "label".into(),
+        tags: vec![crate::tag::TAB_BUTTON_TITLE.into()],
+        params: H_CENTER | PARENT_CONTEXT,
+        caption: "Short".into(),
+        margins: [10, 0, 10, 0],
+        ..Node::default()
+    };
+    let tab = Node { kind: "tab_button".into(), rect: Rect::new(0, 0, 88, 32), children: vec![title], ..Node::default() };
+    let mut fixed = tab.clone();
+    fixed.set_fixed_width(60);
+    let mut window =
+        Window::new(Node { kind: "tab_selector".into(), rect: Rect::new(0, 0, 300, 32), children: vec![tab, fixed], ..Node::default() });
+    for (epoch, measured, expected) in [(0, 33, 73), (1, 33, 73), (2, 70, 94), (3, 32, 75)] {
+        window.autosize(&TextStyles::default(), epoch, &mut |_, spec, _| {
+            assert!(spec.tab_title);
+            (measured, 12)
+        });
+        let tab = &window.root.children[0];
+        let title = tab.children[0].rect;
+        assert_eq!(tab.rect.w, expected);
+        assert_eq!(title.x, expected / 2 - title.w / 2);
+        let fixed = window.root.children[1].rect;
+        assert_eq!((fixed.x, fixed.w), (expected, 60));
+    }
+}
+
+#[test]
+fn a_long_tab_caption_respects_the_maximum_width() {
+    let title = Node {
+        kind: "label".into(),
+        tags: vec![crate::tag::TAB_BUTTON_TITLE.into()],
+        params: H_CENTER | PARENT_CONTEXT,
+        caption: "Une description plus longue".into(),
+        ..Node::default()
+    };
+    let mut window = Window::new(Node {
+        kind: "tab_button".into(),
+        rect: Rect::new(0, 0, 60, 22),
+        width_limits: (0, 100),
+        children: vec![title],
+        ..Node::default()
+    });
+    window.autosize(&TextStyles::default(), 0, &mut |_, _, _| (185, 12));
+    assert_eq!(window.root.rect.w, 100);
+    assert_eq!(window.root.children[0].rect.w, 100);
+}
+
+#[test]
 fn a_button_says_its_new_caption() {
     let label = Node { name: "_BTN_TEXT".into(), caption: "Turn on".into(), params: param::INHERIT_CAPTION, ..Node::default() };
     let label = Node { tags: vec![INTERNAL.into()], ..label };
