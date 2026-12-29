@@ -46,6 +46,14 @@ impl Motion {
         }
     }
 
+    pub fn active(&self) -> bool {
+        self.active
+    }
+
+    pub fn elapsed(&self) -> f32 {
+        self.appear
+    }
+
     pub fn alpha(&self) -> f32 {
         if !self.active {
             return 0.0;
@@ -121,9 +129,13 @@ mod tests {
     #[test]
     fn showing_again_starts_over() {
         let mut m = Motion::default();
+        assert!(!m.active());
         run(&mut m, true, 1.0, 2.0);
+        assert!(m.active());
         run(&mut m, false, 1.0, 2.0);
+        assert!(!m.active());
         run(&mut m, true, 0.1, STEP);
+        assert_eq!(m.elapsed(), STEP);
         assert!(m.alpha() < 1.0 && m.shown() < 0.1);
     }
 }

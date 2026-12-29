@@ -12,6 +12,11 @@ use crate::windows::shapes;
 
 const LOGO: &[u8] = include_bytes!("../../../branding/logo.png");
 const LOGO_KEY: &str = "loading_logo";
+const LOGO_SIZE: f32 = 256.0;
+const FRAME_SIZE: u16 = 128;
+const FRAME_COLUMNS: u16 = 15;
+const FRAME_COUNT: u32 = 160;
+const FRAMES_PER_SECOND: f32 = 50.0;
 const BACKGROUND_TOP: u32 = 0x131E29;
 const BACKGROUND_BOTTOM: u32 = 0x0A1017;
 const TEXT_STYLE: Style = Style::new(FontFace::UbuntuBold, 18, 0xE6EDF3);
@@ -33,7 +38,6 @@ const PERCENT_GAP: f32 = 12.0;
 
 #[derive(Default)]
 pub struct LoadingScreen {
-    adopted: bool,
     motion: Motion,
     bands: Vec<(f32, f32, u32)>,
     height: u32,
@@ -41,6 +45,11 @@ pub struct LoadingScreen {
 
 impl ModuleDef<Client> for LoadingScreen {
     const MANIFEST: Manifest = Manifest::new("client_loading").describe("Loading screen until the hotel is ready").autoload(1).layer(250);
+}
+
+fn logo_frame(sheet: TexRect, elapsed: f32) -> Option<TexRect> {
+    let frame = ((elapsed * FRAMES_PER_SECOND) as u32 % FRAME_COUNT) as u16;
+    sheet.sub(frame % FRAME_COLUMNS * FRAME_SIZE, frame / FRAME_COLUMNS * FRAME_SIZE, FRAME_SIZE, FRAME_SIZE)
 }
 
 fn shine(out: &mut DrawList, white: TexRect, (x, y, fill): (f32, f32, f32), phase: f32, alpha: f32) {
@@ -71,15 +80,17 @@ fn bar(out: &mut DrawList, white: TexRect, (x, y): (f32, f32), progress: f32, ph
 
 impl Module<Client> for LoadingScreen {
     fn update(&mut self, ctx: &mut Ctx, dt: f32) {
-        if !self.adopted {
-            self.adopted = true;
+        let loading = &ctx.state.loading;
+        let was_active = self.motion.active();
+        self.motion.advance(loading.visible, loading.progress(), dt);
+        if self.motion.active() && !was_active {
             match assets::image::decode_png_premultiplied(LOGO) {
                 Ok(image) => ctx.state.assets.adopt(LOGO_KEY, Decoded::Image(image)),
                 Err(e) => log::warn!("loading logo: {e}"),
             }
+        } else if !self.motion.active() && was_active {
+            ctx.state.assets.release(LOGO_KEY);
         }
-        let loading = &ctx.state.loading;
-        self.motion.advance(loading.visible, loading.progress(), dt);
     }
 
     fn event(&mut self, ctx: &mut Ctx, event: &Event) {
@@ -110,24 +121,42 @@ impl Module<Client> for LoadingScreen {
         }
         let alpha = self.motion.content_alpha();
         let a = |v: u8| (f32::from(v) * alpha).round() as u8;
-        let logo = state.assets.peek_image(LOGO_KEY);
+        let logo = state.assets.peek_image(LOGO_KEY).and_then(|sheet| logo_frame(sheet, self.motion.elapsed()));
         let text_style = Style { alpha: a(255), ..TEXT_STYLE };
         let percent_style = Style { alpha: a(255), ..PERCENT_STYLE };
         let text = &state.loading.text;
         let percent = format!("{}%", (self.motion.shown() * 100.0).round() as i32);
         let (text_w, text_h) = (state.text.width(text_style, text), state.text.line_height(text_style));
         let (percent_w, percent_h) = (state.text.width(percent_style, &percent), state.text.line_height(percent_style));
-        let logo_h = logo.map_or(0.0, |t| t.h as f32);
-        let total = logo_h + LOGO_GAP + text_h + TEXT_GAP + BAR_HEIGHT + PERCENT_GAP + percent_h;
+        let total = LOGO_SIZE + LOGO_GAP + text_h + TEXT_GAP + BAR_HEIGHT + PERCENT_GAP + percent_h;
         let mut y = ((h - total) / 2.0).round() + self.motion.rise();
         if let Some(tex) = logo {
-            out.push(Quad::sprite(tex, ((w - tex.w as f32) / 2.0).floor(), y, false).tint(0xFFFFFF, a(255)));
+            let x = ((w - LOGO_SIZE) / 2.0).floor();
+            out.push(Quad::sprite(tex, x, y, false).scaled(LOGO_SIZE, LOGO_SIZE).tint(0xFFFFFF, a(255)));
         }
-        y += logo_h + LOGO_GAP;
+        y += LOGO_SIZE + LOGO_GAP;
         state.text.draw(out, text_style, ((w - text_w) / 2.0).floor(), y, text);
         y += text_h + TEXT_GAP;
         bar(out, white, (((w - BAR_WIDTH) / 2.0).floor(), y), self.motion.shown(), self.motion.shine(), alpha);
         y += BAR_HEIGHT + PERCENT_GAP;
         state.text.draw(out, percent_style, ((w - percent_w) / 2.0).floor(), y, &percent);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn logo_plays_every_frame_and_loops_before_the_empty_cells() {
+        let image = assets::image::decode_png(LOGO).unwrap();
+        let sheet = TexRect { w: image.width as u16, h: image.height as u16, ..TexRect::default() };
+        let first = logo_frame(sheet, 0.0).unwrap();
+        assert_eq!((first.x, first.y, first.w, first.h), (0, 0, 128, 128));
+        for i in 0..160 {
+            let frame = logo_frame(sheet, (i as f32 + 0.5) * 0.02).unwrap();
+            assert_eq!((frame.x, frame.y), (i % 15 * 128, i / 15 * 128));
+        }
+        assert_eq!(logo_frame(sheet, 3.2), Some(first));
     }
 }
