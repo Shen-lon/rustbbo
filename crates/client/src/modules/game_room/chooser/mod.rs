@@ -4,6 +4,7 @@ mod panel;
 mod views;
 
 use framework::{Manifest, Module, ModuleDef};
+use proto::messages::RoomEntryInfo;
 use proto::wire::Reader;
 
 pub use self::entries::Kind;
@@ -18,6 +19,7 @@ const ROOM_CONTROLLER: i32 = 1;
 pub struct RoomChooser {
     panels: Vec<Panel>,
     hovered: Option<Target>,
+    reopen_users: bool,
 }
 
 impl ModuleDef<Client> for RoomChooser {
@@ -27,7 +29,7 @@ impl ModuleDef<Client> for RoomChooser {
         .deps(&["game_room", "game_furni", "game_avatar"])
         .autoload(50)
         .layer(152)
-        .packets(&["ConfigurationItemStates"]);
+        .packets(&["ConfigurationItemStates", "RoomEntryInfo"]);
 }
 
 fn allowed(kind: Kind, state: &State) -> bool {
@@ -95,6 +97,7 @@ impl RoomChooser {
     }
 
     fn close_all(&mut self, ctx: &mut Ctx) {
+        self.hovered = None;
         for kind in [Kind::Users, Kind::Furni] {
             self.close(ctx, kind);
         }
@@ -143,16 +146,35 @@ impl RoomChooser {
 }
 
 impl Module<Client> for RoomChooser {
-    fn packet(&mut self, ctx: &mut Ctx, _: &str, _: &mut Reader) {
-        if !allowed(Kind::Users, ctx.state) {
+    fn packet(&mut self, ctx: &mut Ctx, name: &str, r: &mut Reader) {
+        if name == "RoomEntryInfo" {
+            if self.reopen_users && ctx.state.room.is_some() && RoomEntryInfo::parse(r).is_ok() {
+                self.reopen_users = false;
+                if allowed(Kind::Users, ctx.state) {
+                    ctx.emit(Event::OpenChooser(Kind::Users));
+                }
+            }
+        } else if !allowed(Kind::Users, ctx.state) {
             self.close(ctx, Kind::Users);
         }
     }
 
     fn event(&mut self, ctx: &mut Ctx, event: &Event) {
         match *event {
-            Event::OpenChooser(kind) => self.open(ctx, kind),
-            Event::RoomLeft | Event::RoomSessionStarted { .. } | Event::RoomEntered { .. } => self.close_all(ctx),
+            Event::OpenChooser(kind) => {
+                if kind == Kind::Users {
+                    self.reopen_users = false;
+                }
+                self.open(ctx, kind);
+            }
+            Event::RoomLeft | Event::RoomSessionStarted { .. } | Event::RoomEntered { .. } => {
+                self.reopen_users |= self.panels.iter().any(|panel| panel.kind == Kind::Users);
+                self.close_all(ctx);
+            }
+            Event::Disconnected { .. } => {
+                self.reopen_users = false;
+                self.close_all(ctx);
+            }
             Event::Selected(target) if ctx.state.chooser.chosen != target => ctx.state.chooser.chosen = None,
             Event::Press { x, y } => {
                 let ui = &ctx.state.ui;
@@ -199,5 +221,51 @@ impl Module<Client> for RoomChooser {
         for panel in &mut self.panels {
             panel.draw(&boot.content.ui, ctx.state, frame, now);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::engine::Engine;
+    use crate::modules::game_room::RoomView;
+
+    fn enter(chooser: &mut RoomChooser, ctx: &mut Ctx) -> bool {
+        let before = ctx.bus.mark();
+        chooser.packet(ctx, "RoomEntryInfo", &mut Reader::new(&[0, 0, 0, 2, 0]));
+        matches!(ctx.bus.events_since(before), [Event::OpenChooser(Kind::Users)])
+    }
+
+    #[test]
+    fn only_a_previously_open_user_chooser_returns_once_on_entry() {
+        let mut engine = Engine::new(Default::default(), |_| {});
+        let mut ctx = Ctx { state: &mut engine.state, bus: &mut engine.modules.bus, module: NAME };
+        let mut chooser = RoomChooser { reopen_users: true, hovered: Some(Target::Unit(4)), ..Default::default() };
+        ctx.state.focus = Some(Focus::new(NAME, Kind::Users.search_field(), "old search"));
+        chooser.event(&mut ctx, &Event::RoomLeft);
+        assert!(ctx.state.focus.is_none() && chooser.hovered.is_none());
+        chooser.event(&mut ctx, &Event::RoomSessionStarted { room_id: 2 });
+        ctx.state.room = Some(RoomView::new(2, "model_a".into()));
+        chooser.event(&mut ctx, &Event::RoomEntered { room_id: 2 });
+        assert!(enter(&mut chooser, &mut ctx));
+        assert!(!enter(&mut chooser, &mut ctx));
+        chooser.reopen_users = true;
+        chooser.event(&mut ctx, &Event::Disconnected { reason: String::new() });
+        assert!(!enter(&mut chooser, &mut ctx));
+    }
+
+    #[test]
+    fn restoring_the_user_chooser_respects_the_new_rooms_disabler_and_rights() {
+        let mut engine = Engine::new(Default::default(), |_| {});
+        let mut ctx = Ctx { state: &mut engine.state, bus: &mut engine.modules.bus, module: NAME };
+        let mut chooser = RoomChooser { reopen_users: true, ..Default::default() };
+        let mut room = RoomView::new(2, "model_a".into());
+        room.chooser_disabled = true;
+        ctx.state.room = Some(room);
+        assert!(!enter(&mut chooser, &mut ctx));
+        ctx.state.room.as_mut().unwrap().rights.granted_level = ROOM_CONTROLLER;
+        assert!(!enter(&mut chooser, &mut ctx));
+        chooser.reopen_users = true;
+        assert!(enter(&mut chooser, &mut ctx));
     }
 }
