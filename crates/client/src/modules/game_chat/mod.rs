@@ -253,7 +253,7 @@ impl Module<Client> for Chat {
                     ctx.emit(Event::Selected(Some(Target::Unit(index))));
                 }
             }
-            Event::Text { line: text, shift } if !text.trim().is_empty() => self.enter(ctx, text.trim(), *shift),
+            Event::Text { line, shift } if !line.is_empty() => self.enter(ctx, line, *shift),
             Event::LocalChat(line) => self.hear(ctx, line.clone(), "chat", Origin::Client),
             Event::Confirmed(ConfirmAction::SpecialCommand(special)) => {
                 commands::confirmed(ctx, *special, &self.eject_all);
@@ -435,6 +435,36 @@ mod tests {
     use proto::messages::UnitKind;
 
     use super::*;
+    use crate::engine::Engine;
+
+    #[test]
+    fn room_chat_preserves_spaces_and_skips_only_empty_messages() {
+        let mut engine = Engine::new(Default::default(), |_| {});
+        let mut ctx = Ctx { state: &mut engine.state, bus: &mut engine.modules.bus, module: "game_chat" };
+        let mut chat = Chat::default();
+        for (line, shift, expected) in [
+            ("", false, None),
+            (" ", false, Some(("Chat", " "))),
+            ("   ", false, Some(("Chat", "   "))),
+            ("  hello  there ", false, Some(("Chat", "  hello  there "))),
+            (" :shout hello", false, Some(("Chat", " :shout hello"))),
+            (" ", true, Some(("Shout", " "))),
+            (":shout ", false, None),
+            (":shout  ", false, Some(("Shout", " "))),
+            (":tell Pip ", false, None),
+            (":tell Pip  ", false, Some(("Whisper", "Pip  "))),
+        ] {
+            chat.event(&mut ctx, &Event::Text { line: line.into(), shift });
+            let mut messages = Vec::new();
+            ctx.bus.outbox.drain(|name, frame| {
+                if matches!(name, "Chat" | "Shout" | "Whisper") {
+                    messages.push((name, Reader::new(&frame[6..]).string().unwrap()));
+                }
+            });
+            assert_eq!(messages.len(), usize::from(expected.is_some()), "{line:?}");
+            assert_eq!(messages.first().map(|(name, body)| (*name, body.as_str())), expected, "{line:?}");
+        }
+    }
 
     #[test]
     fn bots_only_show_the_icon_of_their_bubble_style() {
