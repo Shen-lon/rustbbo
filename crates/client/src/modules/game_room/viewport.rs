@@ -27,6 +27,7 @@ impl Room {
         let state = &mut *ctx.state;
         let Some(view) = state.room.as_ref().filter(|view| view.is_ready()) else { return };
         if state.cinematic.controls_camera() {
+            self.camera.suspend();
             return;
         }
         if let Some(middle) = view.fixed_camera() {

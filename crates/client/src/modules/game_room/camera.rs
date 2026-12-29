@@ -114,6 +114,10 @@ impl Camera {
         self.held = false;
     }
 
+    pub fn suspend(&mut self) {
+        self.followed = None;
+    }
+
     pub fn released(&mut self, pan: [f32; 2], scale: f32) {
         if self.target.is_none() {
             self.centred = PerAxis::default();
@@ -229,6 +233,10 @@ impl Camera {
     }
 
     pub fn follow(&mut self, scene: &Scene, pan: [f32; 2], following: Following, dt_ms: f64) -> [f32; 2] {
+        // A cinematic can move the view while the avatar stands still.
+        if self.followed.is_none() {
+            self.place(pan, 1.0);
+        }
         self.clock += dt_ms;
         let frames = ((self.clock / FRAME_MS) as u32).max(u32::from(!self.is_placed()));
         self.clock = (self.clock - f64::from(frames) * FRAME_MS).max(0.0);
@@ -358,6 +366,32 @@ mod tests {
             let shown = Scene { area_changes: 2, bounds: whole.bounds, ..scene(&room, 8, at) };
             assert_eq!(settle(&mut camera, &shown, after, following), start, "{following:?}");
         }
+    }
+
+    #[test]
+    fn after_a_cinematic_the_camera_follows_from_the_last_view() {
+        let (room, mut camera) = (RoomGeometry::new(RoomGeometry::ZOOMED_IN), Camera::default());
+        let scene = scene(&room, 60, DVec3::new(30.0, 30.0, 0.0));
+        let start = settle(&mut camera, &scene, [0.0; 2], Following::On);
+        camera.suspend();
+        let far = [start[0] + 512.0, start[1]];
+        let first = camera.follow(&scene, far, Following::On, FRAME);
+        assert_eq!(first, [far[0] - 4.0, far[1]]);
+        assert_eq!(settle(&mut camera, &scene, first, Following::On), start);
+    }
+
+    #[test]
+    fn after_a_cinematic_the_view_stays_if_the_avatar_is_near_or_follow_is_off() {
+        let (room, mut camera) = (RoomGeometry::new(RoomGeometry::ZOOMED_IN), Camera::default());
+        let scene = scene(&room, 60, DVec3::new(30.0, 30.0, 0.0));
+        let start = settle(&mut camera, &scene, [0.0; 2], Following::On);
+        camera.suspend();
+        let near = [start[0] + 96.0, start[1]];
+        assert_eq!(settle(&mut camera, &scene, near, Following::On), near);
+        camera.suspend();
+        let far = [start[0] + 512.0, start[1]];
+        assert_eq!(settle(&mut camera, &scene, far, Following::Off), far);
+        assert_eq!(settle(&mut camera, &scene, far, Following::On), start);
     }
 
     #[test]
