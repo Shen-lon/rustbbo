@@ -167,8 +167,7 @@ impl SettingsForm {
             let name = format!("tab_{}", tab.id());
             if let Some(n) = self.window.node_mut(&name) {
                 n.visible = !hidden;
-                let height = n.rect.h;
-                n.resize(if hidden { 0 } else { width }, height);
+                n.set_fixed_width(if hidden { 0 } else { width });
                 n.state = if tab == self.tab { State::Selected } else { State::Default };
             }
         }

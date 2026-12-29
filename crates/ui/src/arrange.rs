@@ -68,6 +68,10 @@ pub(crate) fn recenter(node: &mut Node, index: usize, before: (i32, i32)) {
     if child.rect.h != before.1 && child.params & V_CENTER == V_CENTER {
         child.rect.y = child.centered(parent_h, child.rect.h);
     }
+    if child.rect.w != before.0 && &*node.kind == "tab_button" && node.visible && child.has_tag(tag::TAB_BUTTON_TITLE) {
+        let width = within(child.rect.x + child.rect.w, node.width_limits);
+        node.resize(width, parent_h);
+    }
 }
 
 pub(crate) fn reflect(node: &mut Node, index: usize, before: (i32, i32)) {

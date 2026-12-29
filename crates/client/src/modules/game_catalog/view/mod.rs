@@ -336,8 +336,7 @@ impl CatalogView {
                 let mut tab = template.clone();
                 tab.name = format!("tab_{i}").into();
                 tab.set_caption(title);
-                let height = tab.rect.h;
-                tab.resize(width, height);
+                tab.set_fixed_width(width);
                 tab
             })
             .collect();

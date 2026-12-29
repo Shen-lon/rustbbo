@@ -210,7 +210,11 @@ pub fn autosize(window: &mut ui::window::Window, ui: &UiContent, text: &mut Text
                 }
                 (widest.round() as i32, (lines as f32 * line).round() as i32)
             }
-            None => (text.width(style, &ui::wrap::single_line(caption)).round() as i32, line.round() as i32),
+            None => {
+                let width = text.width(style, &ui::wrap::single_line(caption));
+                let width = if spec.tab_title { width.floor() } else { width.round() };
+                (width as i32, line.round() as i32)
+            }
         }
     });
 }
