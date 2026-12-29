@@ -434,6 +434,7 @@ impl Module<Client> for Chat {
 mod tests {
     use proto::messages::UnitKind;
 
+    use super::translate::engine::{Language, Pair, Settings};
     use super::*;
     use crate::engine::Engine;
 
@@ -464,6 +465,22 @@ mod tests {
             assert_eq!(messages.len(), usize::from(expected.is_some()), "{line:?}");
             assert_eq!(messages.first().map(|(name, body)| (*name, body.as_str())), expected, "{line:?}");
         }
+    }
+
+    #[test]
+    fn blank_chat_skips_outgoing_translation() {
+        let mut engine = Engine::new(Default::default(), |_| {});
+        let mut ctx = Ctx { state: &mut engine.state, bus: &mut engine.modules.bus, module: "game_chat" };
+        let mut chat = Chat::default();
+        let settings = Settings { enabled: true, incoming: false, outgoing: true, read: Language::English, send: Language::Spanish };
+        ctx.state.translation.wear(settings);
+        ctx.state.translation.allow(Pair::new(settings.read, settings.send).unwrap());
+
+        chat.say(&mut ctx, " ", false, None);
+        assert_eq!(chat.sent.front().map(|(text, _)| text.as_str()), Some(" "));
+
+        chat.say(&mut ctx, "  hello  ", false, None);
+        assert_eq!(chat.outgoing.len(), 1);
     }
 
     #[test]
