@@ -22,7 +22,6 @@ use self::cutscene::{Click as CutsceneClick, Cutscene, Room};
 use self::dialog::Dialog;
 use self::inputs::{Pending, hides_on_local_result, resolves_locally};
 use self::keyboard::{Chat, Click as KeyboardClick, Keyboard};
-use self::keyboard_layout::CHAT_KEY;
 use self::safety::{Reminder, SafetyWarning, WarningClick, WarningKind};
 use crate::engine::text::TextCache;
 use crate::host::{Client, Ctx, Event, Focus, Frame, OptOut, State};
@@ -284,13 +283,10 @@ impl WiredDialogs {
     fn key_up(&mut self, ctx: &mut Ctx, code: i32) {
         let focused = Self::keyboard_focused(ctx);
         let Some((_, k)) = self.keyboard() else { return };
-        let opens_chat = k.key_up(code) && focused;
-        if opens_chat {
+        if k.key_up(code) && focused {
             k.chat = Chat::Opened;
             k.reset();
             ctx.state.focus = None;
-        } else if code == CHAT_KEY && k.chat == Chat::Opened && ctx.state.focus.is_none() {
-            k.chat = Chat::Left;
         }
         self.rerender(ctx);
     }
@@ -497,6 +493,7 @@ impl Module<Client> for WiredDialogs {
 
 #[cfg(test)]
 mod tests {
+    use super::keyboard_layout::CHAT_KEY;
     use super::*;
     use crate::engine::Engine;
     use crate::modules::game_room::RoomView;
@@ -540,13 +537,23 @@ mod tests {
             })
         };
         assert_eq!((press(10, 10), press(150, 510), press(10, 10)), (true, false, true));
-        let mut enter = || {
+        let mut type_key = |code, text: &str| {
             after(&mut |dialogs, ctx| {
-                dialogs.key_down(ctx, CHAT_KEY);
-                dialogs.key_up(ctx, CHAT_KEY);
+                dialogs.key_down(ctx, code);
+                ctx.state.type_text(text);
+                dialogs.key_up(ctx, code);
             })
         };
-        assert_eq!((enter(), enter()), (false, true), "it opens the chat and leaves it");
+        assert!(!type_key(CHAT_KEY, "t"), "the shortcut opens chat");
+        assert!(!type_key(CHAT_KEY, "t"), "typing t keeps chat open");
+        assert!(!type_key(CHAT_KEY, "T"));
+        assert!(!type_key(W, "w"), "even a bound key goes to chat");
+        let submitted = after(&mut |dialogs, ctx| {
+            let line = std::mem::take(&mut ctx.state.input);
+            assert_eq!(line, "tTw");
+            dialogs.event(ctx, &Event::Text { line, shift: false });
+        });
+        assert!(submitted, "submitting returns the keys to the wired");
         let field = after(&mut |_, ctx| ctx.state.focus = Some(Focus::new("friends", "search", "")));
         assert!(!field, "a field that is clicked keeps the keys");
     }
