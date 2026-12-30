@@ -167,7 +167,7 @@ impl Wired {
         {
             state.ui.point(window.id(), Pointer::Hand);
         }
-        if let Some(popup) = self.popup_picker().and_then(|p| p.popup.as_mut()) {
+        if let Some(popup) = self.popup_picker().and_then(|p| p.popup_window(state.ui.desktop.1)) {
             painter.window(popup, &mut state.ui);
         }
         if let Some(c) = self.confirm.as_mut() {

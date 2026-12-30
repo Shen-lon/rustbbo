@@ -71,6 +71,26 @@ fn list_name(level: usize) -> String {
     format!("{LIST_PREFIX}{level}")
 }
 
+fn node_name(level: usize, index: usize) -> String {
+    format!("{NODE_PREFIX}{level}_{index}")
+}
+
+fn place_lists(window: &mut Window, anchors: &[String], bottom: i32) {
+    for (level, anchor) in anchors.iter().enumerate() {
+        let Some(row) = window.root.rect_at(&[anchor]) else { break };
+        let list = &window.root.children[level + 1];
+        let y = row.y.min(bottom - list.rect.h).max(0);
+        if list.rect.y != y {
+            window.root.children[level + 1].rect.y = y;
+        }
+    }
+    let (w, h) = window.root.children.iter().fold((0, 0), |(w, h), c| (w.max(c.rect.x + c.rect.w), h.max(c.rect.y + c.rect.h)));
+    let bounds = Rect::new(0, 0, w, h);
+    if window.root.rect != bounds {
+        window.root.rect = bounds;
+    }
+}
+
 #[derive(Debug, Clone)]
 pub(super) struct Templates {
     pub(super) inline: Node,
@@ -81,6 +101,10 @@ pub(super) struct Templates {
 }
 
 impl Templates {
+    fn scrollbar_width(&self, count: usize) -> i32 {
+        if count as i32 * self.node.rect.h > MAX_LIST_HEIGHT { SCROLLBAR_WIDTH } else { 0 }
+    }
+
     pub(super) fn new(template: &Node) -> Option<Self> {
         let mut inline = template.clone();
         let mut wrapper = inline.take("expanded_view_wrapper")?;
@@ -162,14 +186,14 @@ impl VariablePicker {
             restyle_scrollbar(&mut list, palette);
         }
         let height = (nodes.len() as i32 * t.node.rect.h).min(MAX_LIST_HEIGHT);
-        let scrollbar = nodes.len() as i32 * t.node.rect.h > MAX_LIST_HEIGHT;
-        let row_w = width - if scrollbar { SCROLLBAR_WIDTH } else { 0 } - if root { 0 } else { 3 };
+        let scrollbar = t.scrollbar_width(nodes.len());
+        let row_w = (width - scrollbar - if root { 0 } else { 3 }).max(0);
         let rows: Vec<Node> = nodes
             .iter()
             .enumerate()
             .map(|(i, n)| {
                 let mut row = t.node.clone();
-                row.name = format!("{NODE_PREFIX}{level}_{i}").into();
+                row.name = node_name(level, i).into();
                 let hovered = self.hover.get(level) == Some(&i);
                 row.color = Some(row_color(self.palette, i, hovered));
                 let disabled = self.disabled(n);
@@ -210,7 +234,7 @@ impl VariablePicker {
         if let Some(items) = list.find_mut("nodes_list") {
             let w = items.rect.w;
             items.resize(w, if nodes.is_empty() { 10 } else { height });
-            if !scrollbar {
+            if scrollbar == 0 {
                 if let Some(bar) = items.children.iter_mut().find(|c| ui::scrollbar::is_scrollbar(c)) {
                     bar.visible = false;
                 }
@@ -296,7 +320,6 @@ impl VariablePicker {
         }
         let nodes = self.tab_nodes(self.tab);
         let content_w = expanded.find("content_box").map_or(0, |c| c.rect.w);
-        let mut extra_lists = Vec::new();
         if let Some(content) = expanded.find_mut("content_box") {
             let empty = nodes.children.is_empty();
             if let Some(e) = content.find_mut("empty_container") {
@@ -314,34 +337,39 @@ impl VariablePicker {
             content.rect.h = height;
         }
         let mut level_nodes = &nodes.children;
-        let mut x = expanded.find("content_box").map_or(0, |c| c.rect.x) + content_w;
-        let mut y = expanded.find("content_box").map_or(0, |c| c.rect.y);
+        let mut x = expanded.find("content_box").map_or(0, |c| c.rect.x);
+        let mut children = vec![expanded];
+        let mut anchors = Vec::new();
         for (level, &i) in self.hover.iter().enumerate() {
             let Some(n) = level_nodes.get(i) else { break };
             if n.children.is_empty() {
                 break;
             }
-            let row_h = t.node.rect.h;
-            let mut list = self.list_node(t, &n.children, level + 1, content_w, false, texts);
+            let anchor = node_name(level, i);
+            let Some(row) = children[level].find(&anchor) else { break };
+            x += row.rect.x + row.rect.w + t.scrollbar_width(level_nodes.len());
+            let mut list = self.list_node(t, &n.children, level + 1, row.rect.w, false, texts);
             list.rect.x = x;
-            list.rect.y = y + 3 + i as i32 * row_h - self.kept_scroll(level);
-            y = list.rect.y - 3;
-            x += content_w;
-            extra_lists.push(list);
+            anchors.push(anchor);
+            children.push(list);
             level_nodes = &n.children;
         }
-        let mut children = vec![expanded];
-        children.extend(extra_lists);
-        let mut root = Node { children, ..Node::default() };
         let mut window = self.popup.take().unwrap_or_else(|| Window::new(Node::default()).in_context(Context::Popups));
-        let origin = window.origin;
-        window.root = std::mem::take(&mut root).into();
+        window.root = Node { children, ..Node::default() }.into();
         window.arrange();
-        let (w, h) = window.root.children.iter().fold((0, 0), |(w, h), c| (w.max(c.rect.x + c.rect.w), h.max(c.rect.y + c.rect.h)));
-        self.listed = Some(Listed { tab: self.tab, text: self.text.clone(), hover: self.hover.clone() });
-        window.root.rect = Rect::new(0, 0, w, h);
-        window.origin = origin;
+        place_lists(&mut window, &anchors, i32::MAX);
+        self.listed = Some(Listed { tab: self.tab, text: self.text.clone(), hover: self.hover.clone(), anchors });
         self.popup = Some(window);
+    }
+
+    pub fn popup_window(&mut self, desktop_height: i32) -> Option<&mut Window> {
+        let window = self.popup.as_mut()?;
+        if let Some(listed) = &self.listed
+            && !listed.anchors.is_empty()
+        {
+            place_lists(window, &listed.anchors, desktop_height - window.origin.1);
+        }
+        Some(window)
     }
 
     pub fn contains(&self, x: i32, y: i32) -> bool {

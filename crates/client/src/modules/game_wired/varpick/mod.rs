@@ -67,6 +67,7 @@ struct Listed {
     tab: Tab,
     text: String,
     hover: Vec<usize>,
+    anchors: Vec<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -387,13 +388,44 @@ mod tests {
         <container x="0" y="0" width="200" height="400" params="0" style="0" name="expanded_view_wrapper"><children>
         <container x="0" y="0" width="200" height="340" params="0" style="0" name="expanded_view"><children>
             <region x="0" y="0" width="20" height="20" params="0" style="0" name="button_template"/>
-            <container x="0" y="0" width="200" height="300" params="0" style="0" name="variable_overview_template"><children>
-                <container x="0" y="0" width="200" height="300" params="0" style="0" name="nodes_list"><children>
+            <container x="0" y="0" width="200" height="306" params="0" style="0" name="variable_overview_template"><children>
+                <container x="0" y="3" width="200" height="300" params="0" style="0" name="nodes_list"><children>
                     <itemlist_vertical x="0" y="0" width="191" height="300" params="0" style="0" name="rows" tags="_ITEMLIST"/>
                 </children></container></children></container>
             <region x="0" y="0" width="200" height="20" params="1" style="0" name="node_template"/>
-            <container x="0" y="40" width="200" height="300" params="0" style="0" name="content_box"/>
+            <itemlist_vertical x="0" y="0" width="200" height="340" params="0" style="0" name="main_cont"><children>
+                <container x="0" y="0" width="200" height="40" params="0" style="0" name="search"/>
+                <container x="0" y="40" width="200" height="300" params="0" style="0" name="content_box"/>
+            </children></itemlist_vertical>
         </children></container></children></container></children></container></window></layout>"#;
+
+    #[test]
+    fn submenus_follow_the_hovered_rows_below_a_header() {
+        let all = [var("1", "teams.red.score", 0), var("2", "teams.green.score", 0)];
+        let template = ui::layout::Layout::parse(TEMPLATE, |_| None).unwrap().root;
+        let mut picker = VariablePicker::new(&template, 200);
+        picker.init(&all, PickFilter::default(), "", 0);
+        picker.set_header(Some(Node { rect: Rect::new(0, 0, 200, 75), ..Node::default() }));
+        let texts = |key: &str| key.to_string();
+        picker.expand_below(Rect::new(10, 30, 200, 20), &texts);
+        let parent = picker.popup.as_ref().unwrap().rect_of("vp_node_0_0").unwrap();
+        for (row, child) in [("vp_node_0_0", "vp_list_1"), ("vp_node_1_1", "vp_list_2")] {
+            let row = picker.popup.as_ref().unwrap().rect_of(row).unwrap();
+            assert!(picker.hover(row.x + 5, row.y + 10));
+            picker.rebuild_popup(&texts);
+            let submenu = picker.popup.as_ref().unwrap().rect_of(child).unwrap();
+            assert_eq!((submenu.x, submenu.y, submenu.w), (row.x + row.w, row.y, row.w));
+        }
+        let window = picker.popup_window(200).unwrap();
+        let teams = window.rect_of("vp_list_1").unwrap();
+        let score = window.rect_of("vp_list_2").unwrap();
+        assert_eq!(teams.y + teams.h, 200);
+        assert_eq!(score.y + score.h, 200);
+        assert_eq!(window.rect_of("vp_node_0_0").unwrap(), parent);
+        let window = picker.popup_window(500).unwrap();
+        assert_eq!(window.rect_of("vp_list_1").unwrap().y, window.rect_of("vp_node_0_0").unwrap().y);
+        assert_eq!(window.rect_of("vp_list_2").unwrap().y, window.rect_of("vp_node_1_1").unwrap().y);
+    }
 
     #[test]
     fn the_list_stays_where_the_wheel_left_it_while_the_pointer_goes_over_it() {

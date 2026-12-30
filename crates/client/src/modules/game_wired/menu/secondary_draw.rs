@@ -83,8 +83,8 @@ impl WiredMenu {
         let mut painter = WindowPainter::new(ui, &mut state.assets, &mut state.text, &mut frame.overlay);
         for holder in [true, false] {
             let popup = match holder {
-                true => self.holder.as_mut().and_then(|h| h.picker.popup.as_mut()),
-                false => self.view.as_mut().and_then(|v| v.picker().popup.as_mut()),
+                true => self.holder.as_mut().and_then(|h| h.picker.popup_window(state.ui.desktop.1)),
+                false => self.view.as_mut().and_then(|v| v.picker().popup_window(state.ui.desktop.1)),
             };
             if let Some(p) = popup {
                 painter.window(p, &mut state.ui);
