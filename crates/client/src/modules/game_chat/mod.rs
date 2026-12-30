@@ -325,6 +325,9 @@ impl Module<Client> for Chat {
                 }
                 line.deadline = None;
             }
+            if painter.images(line.style) == bubble::Images::Loading {
+                break;
+            }
             let line = &*line;
             let speaker = line.speaker.clone().or_else(|| state.units.get(line.index).map(incoming::Speaker::of));
             let player = speaker.as_ref().and_then(|speaker| speaker.player);
