@@ -4,10 +4,15 @@ use ui::animation::Fading;
 use super::blocked::DisplayName;
 use super::{name, tag};
 use crate::host::{Frame, State};
+use crate::modules::game_avatar::Units;
 
 #[derive(Default)]
 pub struct FriendNames {
     tags: Vec<(String, name::NameTag)>,
+}
+
+fn player_index(units: &Units, tag: &name::NameTag) -> Option<i32> {
+    if units.get(tag.index)?.user_id() == Some(tag.user_id) { Some(tag.index) } else { units.index_of_user(tag.user_id) }
 }
 
 impl FriendNames {
@@ -45,9 +50,9 @@ impl FriendNames {
     }
 
     pub fn draw(&mut self, state: &mut State, frame: &mut Frame, now_ms: f64) {
-        self.tags.retain_mut(|(_, t)| match state.dressing.hides_friend_name(t.index) {
-            true => t.blend(now_ms) > 0.0,
-            false => tag::paint(t, state, frame, now_ms),
+        self.tags.retain_mut(|(_, t)| match player_index(&state.units, t) {
+            Some(index) if !state.dressing.hides_friend_name(index) => tag::paint(index, t, state, frame, now_ms),
+            _ => t.blend(now_ms) > 0.0,
         });
     }
 
@@ -60,6 +65,7 @@ impl FriendNames {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::modules::game_avatar::tests::standing_unit;
     use ui::layout::Node;
 
     fn tag(index: i32, user_id: i32) -> name::NameTag {
@@ -69,6 +75,26 @@ mod tests {
 
     fn names() -> FriendNames {
         FriendNames { tags: vec![("Ana".into(), tag(1, 10)), ("Leo".into(), tag(2, 20))] }
+    }
+
+    #[test]
+    fn a_friend_tag_follows_the_player_id_even_when_a_bot_claimed_the_name() {
+        let mut units = Units::default();
+        let mut player = standing_unit();
+        let index = player.info.index;
+        let candidate = tag(index, player.info.web_id);
+        for kind in [UnitKind::Pet, UnitKind::RentableBot, UnitKind::Bot] {
+            let mut occupant = standing_unit();
+            occupant.info.kind = kind;
+            units.insert(index, occupant);
+            assert_eq!(player_index(&units, &candidate), None);
+        }
+        player.info.kind = UnitKind::User;
+        player.info.index = index + 1;
+        units.insert(index + 1, player);
+        assert_eq!(player_index(&units, &candidate), Some(index + 1));
+        assert_eq!(player_index(&units, &tag(index + 1, candidate.user_id)), Some(index + 1));
+        assert_eq!(player_index(&units, &tag(index, candidate.user_id + 1)), None);
     }
 
     #[test]
