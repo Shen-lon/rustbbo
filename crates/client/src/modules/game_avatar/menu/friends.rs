@@ -4,10 +4,15 @@ use ui::animation::Fading;
 use super::blocked::DisplayName;
 use super::{name, tag};
 use crate::host::{Frame, State};
+use crate::wired::effects::{EffectTarget, WiredEffects};
 
 #[derive(Default)]
 pub struct FriendNames {
     tags: Vec<(String, name::NameTag)>,
+}
+
+fn hidden_by_wired(effects: &WiredEffects, index: i32) -> bool {
+    effects.look(EffectTarget::Unit(index)).is_some_and(|look| look.alpha_multiplier == 0.0)
 }
 
 impl FriendNames {
@@ -16,6 +21,7 @@ impl FriendNames {
             if state.social.is_blocked(unit.web_id)
                 || !state.friends.values().any(|f| f.name == unit.name)
                 || self.tags.iter().any(|(n, _)| *n == unit.name)
+                || hidden_by_wired(&state.wired_effects, unit.index)
             {
                 continue;
             }
@@ -45,9 +51,14 @@ impl FriendNames {
     }
 
     pub fn draw(&mut self, state: &mut State, frame: &mut Frame, now_ms: f64) {
-        self.tags.retain_mut(|(_, t)| match state.dressing.hides_friend_name(t.index) {
-            true => t.blend(now_ms) > 0.0,
-            false => tag::paint(t, state, frame, now_ms),
+        self.tags.retain_mut(|(_, t)| {
+            if hidden_by_wired(&state.wired_effects, t.index) {
+                return false;
+            }
+            if state.dressing.hides_friend_name(t.index) {
+                return t.blend(now_ms) > 0.0;
+            }
+            tag::paint(t, state, frame, now_ms)
         });
     }
 
@@ -60,6 +71,11 @@ impl FriendNames {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::engine::Engine;
+    use crate::host::Settings;
+    use crate::scene::dressing::Visibility;
+    use crate::wired::effects::Change;
+    use proto::messages::WiredTransparency;
     use ui::layout::Node;
 
     fn tag(index: i32, user_id: i32) -> name::NameTag {
@@ -69,6 +85,23 @@ mod tests {
 
     fn names() -> FriendNames {
         FriendNames { tags: vec![("Ana".into(), tag(1, 10)), ("Leo".into(), tag(2, 20))] }
+    }
+
+    #[test]
+    fn only_full_wired_transparency_removes_a_friend_name() {
+        let mut engine = Engine::new(Settings::default(), |_| {});
+        let state = &mut engine.state;
+        let mut names = names();
+        let mut frame = Frame::default();
+        for index in [1, 2] {
+            state.dressing.units.entry(index).or_default().friend_name = Visibility::Hidden;
+        }
+        for (transparency, expected) in [(99, &["Ana", "Leo"][..]), (100, &["Leo"][..]), (0, &["Leo"][..])] {
+            let change = Change::Transparency(WiredTransparency { transparency, allow_click_through: false, easing: 0 });
+            state.wired_effects.apply(EffectTarget::Unit(1), change, true, true, 0);
+            names.draw(state, &mut frame, 0.0);
+            assert_eq!(names.names(), expected);
+        }
     }
 
     #[test]
