@@ -393,6 +393,19 @@ These windows open in the centre the first time instead of at a fixed place:
   the way up or down.
 - **Code**: `game_room::framing`, `game_room::camera`.
 
+### The fireworks of the end of the year have whole pixels
+
+- **Here**: in a window larger than 1280 x 800, every pixel of the fireworks is drawn as 2 x 2, or the whole number that is
+  nearest to the size of the window.
+- **Reference**: it draws the show at 1280 x 800 at most and stretches it, so its pixels are blurred.
+- **Code**: `game_room::year_show::stage`.
+
+### A zoomed out room is as smooth with lights as without them
+
+- **Here**: at the farthest zoom the whole room is drawn at its size and reduced, whatever furni it has.
+- **Reference**: one furni that gives light turns that off for the room, and only the avatars are still reduced well.
+- **Code**: `scene::painter`, `render::zoom_proxy`.
+
 ### The camera belongs to the player once they move it
 
 - **Here**: after dragging or zooming, nothing moves the room by itself. Until then the room is framed again when what is
@@ -499,6 +512,12 @@ These windows open in the centre the first time instead of at a fixed place:
 - **Reference**: Ctrl+Enter saves the motto, as Enter does. Its field has a single line, so it never sends a line break, and it shows
   a motto that has them with its lines together. The AIR client had it, according to players.
 - **Code**: `game_infostand::user`, `UserStand::submit`.
+
+### The name of a friend is not taken by a bot
+
+- **Here**: only players get the green name of a friend, so a friend has it also when a bot of the room has the same name.
+- **Reference**: whoever arrives first with that name takes it. If it is a bot, nothing is shown over either of them.
+- **Code**: `game_avatar::menu::friends`.
 
 ## Furni
 

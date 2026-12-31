@@ -29,10 +29,10 @@ pub(super) fn relationship(state: &State, kind: UnitKind, user_id: i32) -> i32 {
     }
 }
 
-pub(super) fn paint(index: i32, tag: &mut name::NameTag, state: &mut State, frame: &mut Frame, now_ms: f64) -> bool {
+pub(super) fn paint(tag: &mut name::NameTag, state: &mut State, frame: &mut Frame, now_ms: f64) -> bool {
     let blend = tag.blend(now_ms);
     let Some(boot) = state.boot.as_ref() else { return false };
-    let Some((rect, location)) = locate::unit(state, index).filter(|_| blend > 0.0) else { return false };
+    let Some((rect, location)) = locate::unit(state, tag.index).filter(|_| blend > 0.0) else { return false };
     let b = tag.window.root.rect;
     let (x, y) = tag.anchor.place(rect, location, (b.w, b.h), tag.clearance);
     tag.window.origin = (x - b.x, y - b.y);
@@ -133,7 +133,7 @@ impl AvatarMenu {
         if !menu_open && ctx.state.dressing.hides_hover_name(tag.index) {
             return;
         }
-        if menu_open || !paint(tag.index, tag, ctx.state, frame, now) {
+        if menu_open || !paint(tag, ctx.state, frame, now) {
             self.name_tag = None;
         }
     }
