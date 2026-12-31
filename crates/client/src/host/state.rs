@@ -248,4 +248,8 @@ impl State {
     pub fn over_ui(&self, x: f32, y: f32) -> bool {
         self.ui.covers(x as i32, y as i32)
     }
+
+    pub fn room_gets_wheel(&self, x: f32, y: f32) -> bool {
+        !self.ui.blocks_room_wheel(x as i32, y as i32)
+    }
 }
