@@ -71,7 +71,7 @@ fn at_rest(pose: Pose) -> Pose {
 }
 
 fn actions(pose: Pose) -> Pose {
-    Pose { body: 0, head: 0, talk: pose.talk && pose.dance.is_none(), ..at_rest(pose) }
+    Pose { body: 0, head: 0, ..at_rest(pose) }
 }
 
 fn blocked_pose(pose: Pose) -> Pose {
@@ -133,7 +133,12 @@ impl Look {
         mut pose: Pose,
         scale: Scale,
     ) {
-        pose.since = if self.is_drawn() && actions(self.pose) == actions(pose) { self.pose.since } else { pose.counter.saturating_sub(1) };
+        let goes_on = self.is_drawn()
+            && (actions(self.pose) == actions(pose) || {
+                let moves = |pose| if matches!(wearer, Wearer::Blocked) { blocked_pose(pose) } else { pose };
+                composer.keeps_actions(&painting.content.inputs_with(painting.effects), moves(self.pose), moves(pose))
+            });
+        pose.since = if goes_on { self.pose.since } else { pose.counter.saturating_sub(1) };
         if self.is_current(pose, scale, painting) {
             return;
         }
@@ -238,15 +243,6 @@ fn request(composer: &mut Composer, painting: &mut Painting, figure: &[FigureEnt
 mod tests {
     use super::*;
     use avatar::compose::Gesture;
-
-    #[test]
-    fn talking_does_not_restart_a_dance() {
-        let dancing = Pose { dance: Some(1), ..Pose::default() };
-        let talking = Pose { talk: true, ..dancing };
-        assert_eq!(actions(dancing), actions(talking));
-        assert_ne!(actions(talking), actions(Pose { dance: Some(2), ..talking }));
-        assert_ne!(actions(Pose::default()), actions(Pose { talk: true, ..Pose::default() }));
-    }
 
     #[test]
     fn a_placeholder_only_repeats_the_actions_of_the_reference() {
